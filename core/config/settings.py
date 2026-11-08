@@ -23,10 +23,11 @@ class Settings(BaseSettings):
     app_host: str = "0.0.0.0"
     app_port: int = 8000
 
-    # ---- OpenAI 配置 ----
+    # ---- OpenAI-compatible LLM configuration ----
+    # Defaults target the Kimi Coding subscription (OpenAI-compatible), replacing OpenAI.
     openai_api_key: str
-    openai_model: str = "gpt-5.6-luna"  # 2026-10-26: gpt-4.1-nano 已下线，官方推荐替代
-    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "kimi-for-coding"
+    openai_base_url: str = "https://api.kimi.com/coding/v1"
 
     # ---- OpenRouter Fallback 配置 ----
     # 当 OpenAI 接口达到调用量限制时，自动切换到 OpenRouter

@@ -12,14 +12,15 @@ from core.config.settings import settings
 
 logger = logging.getLogger(__name__)
 
-# 2026-10-26: gpt-4.1-nano 已下线（OpenAI deprecations），gpt-4.1-mini 2027-01-14 下线。
-# 官方推荐替代：gpt-5.6-luna（nano 档）、gpt-6-luna（mini 档）。
-DEFAULT_MODEL = "gpt-5.6-luna"
+# Default to the Kimi Coding subscription's OpenAI-compatible model.
+DEFAULT_MODEL = "kimi-for-coding"
 
 # 新一代模型（gpt-5*/gpt-6*/o 系列）的 chat completions 限制（已实测验证 2026-10-26）：
 # - 不支持 max_tokens，必须用 max_completion_tokens
 # - temperature 只支持默认值 1，传其他值报 400
-_RESTRICTED_MODEL_PREFIXES = ("gpt-5", "gpt-6", "o1", "o3", "o4")
+# Kimi coding models only accept temperature=1 (verified 2026-11-08);
+# the restricted path uses max_completion_tokens, which the endpoint accepts.
+_RESTRICTED_MODEL_PREFIXES = ("gpt-5", "gpt-6", "o1", "o3", "o4", "kimi")
 
 
 def _build_completion_params(
