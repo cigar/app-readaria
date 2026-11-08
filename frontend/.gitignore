@@ -28,4 +28,4 @@ tests/reports/
 test-results/
 playwright-report/
 playwright/.cache/
-frontend/dev-dist/
+dev-dist/
