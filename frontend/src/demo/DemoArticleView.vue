@@ -4,21 +4,52 @@ import { useRoute } from 'vue-router'
 import { fetchDemoArticle } from './api'
 import { demoApiBaseUrl } from './config'
 
+const copy = {
+  en: {
+    loading: 'Loading…',
+    unavailable: 'This demo article is not available.',
+    back: '← Back to demo',
+    summary: 'AI Summary',
+    openOriginal: 'Open original article',
+    selfHost: "Self-host Readaria — it's open source",
+    audioUnsupported: 'Your browser does not support audio playback.',
+  },
+  zh: {
+    loading: '加载中…',
+    unavailable: '这篇演示文章暂时不可用。',
+    back: '← 返回演示首页',
+    summary: 'AI 摘要',
+    openOriginal: '查看原文',
+    selfHost: '免费自托管 Readaria — 开源且可掌控',
+    audioUnsupported: '你的浏览器不支持音频播放。',
+  },
+}
+
 const route = useRoute()
 const article = ref(null)
 const loading = ref(true)
 const loadError = ref(false)
 
-const excerptParagraphs = computed(() => {
-  if (!article.value?.excerpt) return []
-  return article.value.excerpt.split(/\n\s*\n/).map(paragraph => paragraph.trim()).filter(Boolean)
+const language = computed(() => route.query.lang === 'zh' ? 'zh' : 'en')
+const text = computed(() => copy[language.value])
+const backLink = computed(() => ({ path: '/', query: { lang: language.value } }))
+
+const contentParagraphs = computed(() => {
+  return (article.value?.content || article.value?.excerpt || '')
+    .split(/\n\s*\n/)
+    .map(paragraph => paragraph.trim())
+    .filter(Boolean)
 })
 
 const publishedDate = computed(() => {
   if (!article.value?.published_at) return ''
   const date = new Date(article.value.published_at)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
+  return date.toLocaleDateString(language.value === 'zh' ? 'zh-CN' : 'en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  })
 })
 
 onMounted(async () => {
@@ -34,15 +65,15 @@ onMounted(async () => {
 
 <template>
   <main class="demo-article-page">
-    <div v-if="loading" class="page-state">Loading…</div>
+    <div v-if="loading" class="page-state">{{ text.loading }}</div>
 
     <div v-else-if="loadError || !article" class="page-state error-state">
-      <p>This demo article is not available.</p>
-      <RouterLink class="back-link" to="/">← Back to demo</RouterLink>
+      <p>{{ text.unavailable }}</p>
+      <RouterLink class="back-link" :to="backLink">{{ text.back }}</RouterLink>
     </div>
 
     <article v-else class="article-content">
-      <RouterLink class="back-link" to="/">← Back to demo</RouterLink>
+      <RouterLink class="back-link" :to="backLink">{{ text.back }}</RouterLink>
 
       <header class="article-header">
         <p class="article-meta">
@@ -53,12 +84,12 @@ onMounted(async () => {
       </header>
 
       <section v-if="article.summary" class="summary-card" aria-labelledby="summary-title">
-        <h2 id="summary-title">AI Summary</h2>
+        <h2 id="summary-title">{{ text.summary }}</h2>
         <p>{{ article.summary }}</p>
       </section>
 
-      <div class="excerpt-body">
-        <p v-for="(paragraph, index) in excerptParagraphs" :key="index">{{ paragraph }}</p>
+      <div class="article-body">
+        <p v-for="(paragraph, index) in contentParagraphs" :key="index">{{ paragraph }}</p>
       </div>
 
       <a
@@ -67,9 +98,7 @@ onMounted(async () => {
         :href="article.original_url"
         target="_blank"
         rel="noopener noreferrer"
-      >
-        Open original article
-      </a>
+      >{{ text.openOriginal }}</a>
 
       <audio
         v-if="article.audio_url"
@@ -78,7 +107,7 @@ onMounted(async () => {
         preload="none"
         :src="`${demoApiBaseUrl}${article.audio_url}`"
       >
-        Your browser does not support audio playback.
+        {{ text.audioUnsupported }}
       </audio>
     </article>
 
@@ -88,9 +117,7 @@ onMounted(async () => {
         href="https://github.com/Blacksheeppy123/readaria"
         target="_blank"
         rel="noopener noreferrer"
-      >
-        Self-host Readaria — it's open source
-      </a>
+      >{{ text.selfHost }}</a>
     </footer>
   </main>
 </template>
@@ -169,7 +196,7 @@ h1 {
   line-height: 1.75;
 }
 
-.excerpt-body {
+.article-body {
   margin-top: 30px;
   color: rgba(27, 41, 58, 0.84);
   font-family: Georgia, 'Times New Roman', serif;
@@ -177,7 +204,7 @@ h1 {
   line-height: 1.85;
 }
 
-.excerpt-body p {
+.article-body p {
   margin: 0 0 20px;
 }
 
