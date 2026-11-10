@@ -2,7 +2,12 @@
 
 自托管、移动优先的 RSS 阅读器：AI 摘要 + 语音朗读 + 把未读文章变成每日 AI 播客。可安装的 PWA。
 
-**[English README](README.md)** · **[在线 Demo](https://demo.readaria.com)** · 用 Docker 自托管（见下文）
+**[English README](README.md)** · **[在线 Demo](https://demo.readaria.com/?lang=zh)** · 用 Docker 自托管（见下文）
+
+<p align="center">
+  <a href="https://demo.readaria.com/media/readaria-demo-v1.mp4"><img src="docs/screenshots/demo-video.gif" alt="Readaria 演示：文章变成多角色 AI 播客" width="640"></a><br>
+  <a href="https://demo.readaria.com/media/readaria-demo-v1.mp4">▶ 观看完整演示（80 秒）</a>
+</p>
 
 <p align="center">
   <img src="docs/screenshots/reading-desktop.png" alt="Readaria 桌面端三栏阅读布局与 AI 摘要" width="720">
