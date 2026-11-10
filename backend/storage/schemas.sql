@@ -645,6 +645,8 @@ CREATE TABLE IF NOT EXISTS public.demo_content_registry (
     global_article_id INTEGER REFERENCES public.global_articles(id) ON DELETE CASCADE,
     tts_audio_path VARCHAR(512),
     sort_order INTEGER NOT NULL DEFAULT 0,
+    language VARCHAR(8) NOT NULL DEFAULT 'zh',
+    qa_json JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CHECK ((kind = 'podcast' AND podcast_id IS NOT NULL AND global_article_id IS NULL)
         OR (kind = 'article' AND global_article_id IS NOT NULL AND podcast_id IS NULL))

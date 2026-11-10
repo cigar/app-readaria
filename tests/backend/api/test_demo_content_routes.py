@@ -27,31 +27,81 @@ def _demo_app():
     return app
 
 
-def _registry_content():
-    return {
+def _registry_content(language=None):
+    english_content = "Full curated English article text. " * 30
+    chinese_content = "这是经过策划的中文文章全文。" * 40
+    content = {
         "podcasts": [
             {
-                "share_token": "demo-demo-podcast-zh",
-                "title": "Demo podcast",
-                "duration": 491,
+                "share_token": "demo-demo-podcast-en",
+                "title": "Daily Podcast English",
+                "description": "An English demo podcast.",
+                "duration": 395,
                 "created_at": "2026-11-05T08:00:00+00:00",
-            }
+                "qa": [
+                    {
+                        "question": "What is covered?",
+                        "answer": "The main product story.",
+                    }
+                ],
+            },
+            {
+                "share_token": "demo-demo-podcast-zh",
+                "title": "每日播客中文",
+                "description": "中文演示播客。",
+                "duration": 491,
+                "created_at": "2026-11-05T09:00:00+00:00",
+                "qa": [{"question": "讲了什么？", "answer": "主要产品故事。"}],
+            },
         ],
         "articles": [
             {
-                "demo_id": "demo-article-01",
-                "title": "A real article",
-                "author": "Demo Author",
-                "source_name": "Demo Source",
+                "demo_id": "demo-article-en-301120",
+                "title": "An English article",
+                "author": "English Author",
+                "source_name": "www.theverge.com",
+                "summary": "A concise English summary.",
+                "excerpt": english_content[:400],
+                "content": english_content,
+                "audio_url": None,
                 "published_at": "2026-11-04T08:00:00+00:00",
+                "language": "en",
+                "original_url": "https://example.com/articles/en",
+            },
+            {
+                "demo_id": "demo-article-zh-301120",
+                "title": "一篇中文文章",
+                "author": "中文作者",
+                "source_name": "示例来源",
+                "summary": "简明的中文摘要。",
+                "excerpt": chinese_content[:400],
+                "content": chinese_content,
+                "audio_url": "/static/demo/audio/article_zh.mp3",
+                "published_at": "2026-11-04T09:00:00+00:00",
                 "language": "zh",
-                "summary": "A concise summary.",
-                "excerpt": "The article excerpt.",
-                "original_url": "https://example.com/articles/1",
-                "audio_url": "/static/demo/audio/article_01.mp3",
-            }
+                "original_url": "https://example.com/articles/zh",
+            },
         ],
     }
+    if language is not None:
+        content["podcasts"] = [
+            podcast
+            for podcast in content["podcasts"]
+            if podcast["share_token"].endswith(f"-{language}")
+        ]
+        content["articles"] = [
+            article for article in content["articles"] if article["language"] == language
+        ]
+    return content
+
+
+def _patch_registry(monkeypatch, calls=None):
+    def load_registry(settings, language=None):
+        if calls is not None:
+            calls.append(language)
+        return _registry_content(language)
+
+    monkeypatch.setattr(demo, "_load_registry", load_registry, raising=False)
 
 
 async def _get(app, path):
@@ -61,28 +111,49 @@ async def _get(app, path):
         return await client.get(path)
 
 
-async def test_demo_content_returns_real_sections(monkeypatch):
-    monkeypatch.setattr(demo, "_load_registry", lambda settings: _registry_content(), raising=False)
+async def test_demo_content_defaults_to_english_full_public_content(monkeypatch):
+    calls = []
+    _patch_registry(monkeypatch, calls)
     app = _demo_app()
 
     response = await _get(app, "/api/demo/content")
 
     assert response.status_code == 200
-    body = response.json()
-    assert body["podcasts"] == _registry_content()["podcasts"]
-    assert body["articles"] == [
-        {
-            "demo_id": "demo-article-01",
-            "title": "A real article",
-            "source_name": "Demo Source",
-            "summary": "A concise summary.",
-            "excerpt": "The article excerpt.",
-        }
-    ]
+    assert calls == ["en"]
+    assert response.json() == _registry_content("en")
+
+
+async def test_demo_articles_return_chinese_full_content(monkeypatch):
+    calls = []
+    _patch_registry(monkeypatch, calls)
+    app = _demo_app()
+
+    response = await _get(app, "/api/demo/articles?lang=zh")
+
+    assert response.status_code == 200
+    assert calls == ["zh"]
+    assert response.json() == {"articles": _registry_content("zh")["articles"]}
+
+
+@pytest.mark.parametrize("language", ["fr", "EN", ""])
+async def test_demo_content_rejects_unknown_language(monkeypatch, language):
+    loader = MagicMock()
+    monkeypatch.setattr(demo, "_load_registry", loader, raising=False)
+    app = _demo_app()
+
+    response = await _get(app, f"/api/demo/content?lang={language}")
+
+    assert response.status_code == 400
+    loader.assert_not_called()
 
 
 async def test_demo_article_not_found(monkeypatch):
-    monkeypatch.setattr(demo, "_load_registry", lambda settings: {"podcasts": [], "articles": []}, raising=False)
+    monkeypatch.setattr(
+        demo,
+        "_load_registry",
+        lambda settings, language=None: {"podcasts": [], "articles": []},
+        raising=False,
+    )
     app = _demo_app()
 
     response = await _get(app, "/api/demo/articles/no-such-id")
@@ -90,8 +161,13 @@ async def test_demo_article_not_found(monkeypatch):
     assert response.status_code == 404
 
 
-async def test_demo_article_detail_shape(monkeypatch):
-    monkeypatch.setattr(demo, "_load_registry", lambda settings: {"podcasts": [], "articles": []}, raising=False)
+async def test_demo_article_list_empty_shape(monkeypatch):
+    monkeypatch.setattr(
+        demo,
+        "_load_registry",
+        lambda settings, language=None: {"podcasts": [], "articles": []},
+        raising=False,
+    )
     app = _demo_app()
 
     response = await _get(app, "/api/demo/articles")
@@ -100,16 +176,45 @@ async def test_demo_article_detail_shape(monkeypatch):
     assert response.json() == {"articles": []}
 
 
-async def test_demo_article_detail_returns_public_fields(monkeypatch):
-    monkeypatch.setattr(demo, "_load_registry", lambda settings: _registry_content(), raising=False)
+async def test_demo_article_detail_returns_same_full_public_object(monkeypatch):
+    calls = []
+    _patch_registry(monkeypatch, calls)
     app = _demo_app()
 
-    response = await _get(app, "/api/demo/articles/demo-article-01")
+    response = await _get(app, "/api/demo/articles/demo-article-en-301120")
 
     assert response.status_code == 200
-    assert response.json() == _registry_content()["articles"][0]
+    assert calls == [None]
+    assert response.json() == _registry_content("en")["articles"][0]
+    assert len(response.json()["content"]) > 400
+    assert response.json()["excerpt"] == response.json()["content"][:400]
     assert "feed_url" not in response.json()
     assert "user_id" not in response.json()
+
+
+def test_registry_loader_filters_by_registry_language_and_selects_curated_fields(monkeypatch):
+    cursor = MagicMock()
+    cursor.fetchall.side_effect = [[], []]
+    connection = MagicMock()
+    connection.cursor.return_value.__enter__.return_value = cursor
+    monkeypatch.setattr(demo, "_create_demo_connection", lambda settings: connection)
+
+    assert demo._load_registry(object()) == {"podcasts": [], "articles": []}
+
+    podcast_call = cursor.execute.call_args_list[0]
+    article_call = cursor.execute.call_args_list[1]
+    assert len(podcast_call.args) == 2
+    assert len(article_call.args) == 2
+    podcast_query, podcast_params = podcast_call.args
+    article_query, article_params = article_call.args
+    for query in (podcast_query, article_query):
+        assert "r.language = %s" in query
+    assert podcast_params == ("en",)
+    assert article_params[-1] == "en"
+    assert "r.qa_json AS qa" in podcast_query
+    assert "p.description" in podcast_query
+    assert "ga.content AS content" in article_query
+    assert "r.language AS language" in article_query
 
 
 async def test_existing_url_import_replaces_private_content_exposed_by_public_api(monkeypatch):
@@ -162,6 +267,7 @@ async def test_existing_url_import_replaces_private_content_exposed_by_public_ap
         "language": public_state["language"],
         "original_url": public_state["url"],
         "excerpt": public_state["content"],
+        "content": public_state["content"],
         "tts_audio_path": None,
         "source_name": curated["source_name"],
         "summary": public_state["summary"],
@@ -208,6 +314,7 @@ async def test_existing_url_import_replaces_private_content_exposed_by_public_ap
     assert body["title"] == "Curated public title"
     assert body["author"] == "Curated author"
     assert body["summary"] == "Curated public summary."
+    assert body["content"] == "Curated public excerpt."
     assert body["excerpt"] == "Curated public excerpt."
     assert "Old private" not in response.text
     article_query_index = next(

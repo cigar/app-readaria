@@ -1,31 +1,103 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
-import { createDemoSummary, fetchDemoContent } from './api'
-import ByokPanel from './ByokPanel.vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { fetchDemoContent } from './api'
+import { demoApiBaseUrl } from './config'
+import DemoPodcastPlayer from './DemoPodcastPlayer.vue'
 
+const copy = {
+  en: {
+    kicker: 'Readaria / Public demo',
+    heroTitle: 'Read less.',
+    heroAccent: 'Understand more.',
+    heroCopy: 'Real AI-generated podcasts and article summaries, with full-text reading and curated answers — no API key required.',
+    languageLabel: 'Language',
+    featuredPodcast: 'Featured podcast',
+    featuredReading: 'Featured reading',
+    questions: 'Curated Q&A',
+    readArticle: 'Read article',
+    hideArticle: 'Hide article',
+    openOriginal: 'Open original',
+    articleAudio: 'Article audio',
+    audioUnsupported: 'Your browser does not support audio playback.',
+    selfHost: 'Self-host Readaria — free and open source',
+    loading: 'Loading featured content…',
+    empty: 'Demo content is being prepared. Please check back soon.',
+    loadError: 'Demo content could not be loaded. Please try again later.',
+  },
+  zh: {
+    kicker: 'Readaria / 公开演示',
+    heroTitle: '少读一点。',
+    heroAccent: '懂得更多。',
+    heroCopy: '真实 AI 播客与文章摘要，支持全文阅读与精选问答，无需 API Key。',
+    languageLabel: '语言',
+    featuredPodcast: '精选播客',
+    featuredReading: '精选阅读',
+    questions: '精选问答',
+    readArticle: '阅读全文',
+    hideArticle: '收起全文',
+    openOriginal: '查看原文',
+    articleAudio: '文章朗读',
+    audioUnsupported: '你的浏览器不支持音频播放。',
+    selfHost: '免费自托管 Readaria — 开源且可掌控',
+    loading: '正在加载精选内容…',
+    empty: '演示内容正在准备中，请稍后再来看看。',
+    loadError: '演示内容暂时无法加载，请稍后重试。',
+  },
+}
+
+const route = useRoute()
+const language = ref(route.query.lang === 'zh' ? 'zh' : 'en')
 const podcasts = ref([])
 const articles = ref([])
 const loading = ref(true)
-const loadError = ref('')
-const interactions = reactive({})
+const loadError = ref(false)
+const expandedArticles = reactive({})
+const openQuestion = ref('')
+let requestId = 0
 
-onMounted(async () => {
+const text = computed(() => copy[language.value])
+const locale = computed(() => language.value === 'zh' ? 'zh-CN' : 'en-US')
+
+async function loadContent() {
+  const currentRequest = ++requestId
+  loading.value = true
+  loadError.value = false
+  podcasts.value = []
+  articles.value = []
+  openQuestion.value = ''
+  Object.keys(expandedArticles).forEach(key => delete expandedArticles[key])
+
   try {
-    const data = await fetchDemoContent()
+    const data = await fetchDemoContent(language.value)
+    if (currentRequest !== requestId) return
     podcasts.value = data.podcasts || []
     articles.value = data.articles || []
-  } catch (error) {
-    loadError.value = error.message
+  } catch (_) {
+    if (currentRequest === requestId) loadError.value = true
   } finally {
-    loading.value = false
+    if (currentRequest === requestId) loading.value = false
   }
-})
+}
+
+watch(
+  () => route.query.lang,
+  lang => {
+    language.value = lang === 'zh' ? 'zh' : 'en'
+    loadContent()
+  },
+  { immediate: true },
+)
+
+function languageQuery(lang) {
+  return { ...route.query, lang }
+}
 
 function formatDate(dateStr) {
   if (!dateStr) return ''
   const date = new Date(dateStr)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  return date.toLocaleDateString(locale.value, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
 function formatDuration(seconds) {
@@ -40,80 +112,147 @@ function podcastMeta(podcast) {
   return [formatDate(podcast.created_at), formatDuration(podcast.duration)].filter(Boolean).join(' · ')
 }
 
-async function summarize(article) {
-  interactions[article.demo_id] = { loading: true, summary: '', error: '' }
-  try {
-    const data = await createDemoSummary({ content: article.excerpt })
-    interactions[article.demo_id] = { loading: false, summary: data.summary, error: '' }
-  } catch (error) {
-    interactions[article.demo_id] = { loading: false, summary: '', error: error.message }
-  }
+function articleParagraphs(article) {
+  return (article.content || article.excerpt || '')
+    .split(/\n\s*\n/)
+    .map(paragraph => paragraph.trim())
+    .filter(Boolean)
+}
+
+function articleAudioUrl(article) {
+  return `${demoApiBaseUrl}${article.audio_url}`
+}
+
+function toggleArticle(demoId) {
+  expandedArticles[demoId] = !expandedArticles[demoId]
+}
+
+function questionKey(shareToken, index) {
+  return `${shareToken}:${index}`
+}
+
+function toggleQuestion(key) {
+  openQuestion.value = openQuestion.value === key ? '' : key
 }
 </script>
 
 <template>
   <main class="demo-page">
     <header class="demo-hero">
-      <p class="kicker">Readaria / Public demo</p>
-      <h1>Read less.<br><em>Understand more.</em></h1>
-      <p class="hero-copy">Real AI-generated podcasts and article summaries — zero API cost to explore, or bring your own OpenAI-compatible key.</p>
+      <div class="hero-topline">
+        <p class="kicker">{{ text.kicker }}</p>
+        <nav class="language-switch" :aria-label="text.languageLabel">
+          <RouterLink
+            :class="{ active: language === 'en' }"
+            :to="{ path: route.path, query: languageQuery('en') }"
+          >EN</RouterLink>
+          <span aria-hidden="true">/</span>
+          <RouterLink
+            :class="{ active: language === 'zh' }"
+            :to="{ path: route.path, query: languageQuery('zh') }"
+          >中文</RouterLink>
+        </nav>
+      </div>
+      <h1>{{ text.heroTitle }}<br><em>{{ text.heroAccent }}</em></h1>
+      <p class="hero-copy">{{ text.heroCopy }}</p>
     </header>
 
-    <section v-if="podcasts.length" class="featured-podcast" aria-label="Featured podcast">
+    <section v-if="podcasts.length" class="featured-podcast" :aria-label="text.featuredPodcast">
       <div class="section-heading">
-        <p class="kicker">Featured podcast</p>
+        <h2>{{ text.featuredPodcast }}</h2>
       </div>
       <article v-for="podcast in podcasts" :key="podcast.share_token" class="podcast-card">
         <h3>{{ podcast.title }}</h3>
         <p v-if="podcastMeta(podcast)" class="podcast-meta">{{ podcastMeta(podcast) }}</p>
-        <RouterLink class="link-button" :to="`/podcast-preview/${podcast.share_token}`">
-          Listen to the podcast
-        </RouterLink>
+        <p v-if="podcast.description" class="podcast-description">{{ podcast.description }}</p>
+
+        <DemoPodcastPlayer :podcast="podcast" :language="language" />
+
+        <div v-if="podcast.qa?.length" class="qa-list">
+          <h4>{{ text.questions }}</h4>
+          <div
+            v-for="(item, index) in podcast.qa"
+            :key="questionKey(podcast.share_token, index)"
+            class="qa-item"
+          >
+            <button
+              type="button"
+              class="qa-question"
+              :aria-expanded="openQuestion === questionKey(podcast.share_token, index)"
+              :aria-controls="`answer-${podcast.share_token}-${index}`"
+              @click="toggleQuestion(questionKey(podcast.share_token, index))"
+            >
+              <span>{{ item.question }}</span>
+              <span class="qa-icon" aria-hidden="true">
+                {{ openQuestion === questionKey(podcast.share_token, index) ? '−' : '+' }}
+              </span>
+            </button>
+            <p
+              v-if="openQuestion === questionKey(podcast.share_token, index)"
+              :id="`answer-${podcast.share_token}-${index}`"
+              class="qa-answer"
+            >{{ item.answer }}</p>
+          </div>
+        </div>
       </article>
     </section>
 
-    <section class="featured-reading" aria-label="Featured reading">
+    <section class="featured-reading" :aria-label="text.featuredReading">
       <div class="section-heading">
-        <p class="kicker">Featured reading</p>
+        <h2>{{ text.featuredReading }}</h2>
       </div>
 
-      <p v-if="loading" class="notice">Loading featured content…</p>
-      <p v-else-if="loadError" class="notice error" role="alert">{{ loadError }}</p>
-      <p v-else-if="!podcasts.length && !articles.length" class="notice">
-        Content is being prepared — try the interactive mode below.
-      </p>
+      <p v-if="loading" class="notice">{{ text.loading }}</p>
+      <p v-else-if="loadError" class="notice error" role="alert">{{ text.loadError }}</p>
+      <p v-else-if="!podcasts.length && !articles.length" class="notice">{{ text.empty }}</p>
 
       <article v-for="article in articles" :key="article.demo_id" class="featured-article">
-        <p class="source-name">{{ article.source_name }}</p>
+        <p class="article-meta">
+          <span class="source-name">{{ article.source_name }}</span>
+          <span v-if="formatDate(article.published_at)">{{ formatDate(article.published_at) }}</span>
+        </p>
         <h3>{{ article.title }}</h3>
         <p class="summary">{{ article.summary }}</p>
 
-        <div class="article-actions">
-          <RouterLink class="read-link" :to="`/demo/article/${article.demo_id}`">Read</RouterLink>
-          <div v-if="article.excerpt" class="interactive-summary">
-            <button
-              type="button"
-              :disabled="interactions[article.demo_id]?.loading"
-              @click="summarize(article)"
-            >
-              {{ interactions[article.demo_id]?.loading ? 'Generating…' : 'AI Summary (your key)' }}
-            </button>
-          </div>
+        <div v-if="article.audio_url" class="article-audio">
+          <span class="audio-label">{{ text.articleAudio }}</span>
+          <audio controls preload="none" :src="articleAudioUrl(article)">
+            {{ text.audioUnsupported }}
+          </audio>
         </div>
-        <p v-if="interactions[article.demo_id]?.summary" class="live-result">
-          <strong>Your live summary</strong>
-          {{ interactions[article.demo_id].summary }}
-        </p>
-        <p v-if="interactions[article.demo_id]?.error" class="error" role="alert">
-          {{ interactions[article.demo_id].error }}
-        </p>
+
+        <div class="article-actions">
+          <button
+            type="button"
+            class="read-link"
+            :aria-expanded="Boolean(expandedArticles[article.demo_id])"
+            @click="toggleArticle(article.demo_id)"
+          >
+            {{ expandedArticles[article.demo_id] ? text.hideArticle : text.readArticle }}
+          </button>
+          <a
+            v-if="article.original_url"
+            class="original-link"
+            :href="article.original_url"
+            target="_blank"
+            rel="noopener noreferrer"
+          >{{ text.openOriginal }}</a>
+        </div>
+
+        <div v-if="expandedArticles[article.demo_id]" class="article-body">
+          <p v-for="(paragraph, index) in articleParagraphs(article)" :key="index">{{ paragraph }}</p>
+        </div>
       </article>
     </section>
 
-    <section class="byok-section" aria-labelledby="try-byok-title">
-      <h2 id="try-byok-title">Try it with your own key</h2>
-      <ByokPanel />
-    </section>
+    <footer class="selfhost-cta">
+      <a
+        class="selfhost-button"
+        href="https://github.com/Blacksheeppy123/readaria"
+        target="_blank"
+        rel="noopener noreferrer"
+      >{{ text.selfHost }}</a>
+    </footer>
   </main>
 </template>
 
@@ -132,6 +271,14 @@ async function summarize(article) {
   margin-bottom: 56px;
 }
 
+.hero-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 14px;
+}
+
 .kicker {
   margin: 0 0 14px;
   color: var(--readaria-accent);
@@ -139,6 +286,29 @@ async function summarize(article) {
   font-weight: 800;
   letter-spacing: 0.17em;
   text-transform: uppercase;
+}
+
+.hero-topline .kicker {
+  margin: 0;
+}
+
+.language-switch {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+  color: rgba(27, 41, 58, 0.42);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.language-switch a {
+  color: rgba(27, 41, 58, 0.55);
+  text-decoration: none;
+}
+
+.language-switch a.active {
+  color: var(--readaria-accent);
 }
 
 h1 {
@@ -163,8 +333,7 @@ h1 em {
   line-height: 1.75;
 }
 
-.featured-reading,
-.byok-section {
+.featured-reading {
   margin-top: 56px;
 }
 
@@ -173,8 +342,13 @@ h1 em {
   border-bottom: 2px solid var(--readaria-navy);
 }
 
-.section-heading .kicker {
+.section-heading h2 {
   margin: 0;
+  color: var(--readaria-accent);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
 }
 
 .podcast-card,
@@ -192,28 +366,82 @@ h3 {
 }
 
 .podcast-meta {
-  margin: 0 0 20px;
+  margin: 0 0 16px;
   color: rgba(27, 41, 58, 0.65);
   font-size: 13px;
 }
 
-.link-button,
-.read-link {
-  color: var(--readaria-accent);
-  font-size: 13px;
-  font-weight: 800;
-  text-decoration: none;
+.podcast-description {
+  margin: 0 0 22px;
+  color: rgba(27, 41, 58, 0.72);
+  font-size: 14px;
+  line-height: 1.75;
 }
 
-.link-button {
-  display: inline-block;
-  padding: 10px 16px;
-  border: 1px solid var(--readaria-accent);
-  border-radius: 3px;
+.qa-list {
+  margin-top: 26px;
+}
+
+.qa-list h4 {
+  margin: 0 0 10px;
+  color: var(--readaria-accent);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.qa-item {
+  border-top: 1px solid rgba(27, 41, 58, 0.14);
+}
+
+.qa-item:last-child {
+  border-bottom: 1px solid rgba(27, 41, 58, 0.14);
+}
+
+.qa-question {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 16px 0;
+  border: 0;
+  background: transparent;
+  color: var(--readaria-navy);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.55;
+  text-align: left;
+  cursor: pointer;
+}
+
+.qa-icon {
+  flex-shrink: 0;
+  color: var(--readaria-accent);
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.qa-answer {
+  margin: -2px 0 18px;
+  padding-right: 32px;
+  color: rgba(27, 41, 58, 0.75);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.article-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0 0 8px;
+  color: rgba(27, 41, 58, 0.58);
+  font-size: 12px;
 }
 
 .source-name {
-  margin: 0 0 8px;
   color: var(--readaria-accent);
   font-size: 11px;
   font-weight: 800;
@@ -222,14 +450,29 @@ h3 {
 }
 
 .summary {
-  display: -webkit-box;
   margin: 0;
-  overflow: hidden;
   color: rgba(27, 41, 58, 0.78);
   font-size: 14px;
   line-height: 1.75;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+}
+
+.article-audio {
+  margin-top: 20px;
+}
+
+.audio-label {
+  display: block;
+  margin-bottom: 8px;
+  color: rgba(27, 41, 58, 0.62);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.article-audio audio {
+  display: block;
+  width: 100%;
 }
 
 .article-actions {
@@ -240,44 +483,55 @@ h3 {
   margin-top: 18px;
 }
 
-.interactive-summary button {
+.read-link,
+.original-link {
   padding: 0;
   border: 0;
   background: transparent;
-  color: rgba(27, 41, 58, 0.62);
+  color: var(--readaria-accent);
   font: inherit;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
   cursor: pointer;
 }
 
-.interactive-summary button:disabled {
-  cursor: wait;
-  opacity: 0.55;
+.original-link {
+  color: rgba(27, 41, 58, 0.62);
 }
 
-.live-result {
-  margin: 18px 0 0;
-  padding: 14px 16px;
-  border-left: 3px solid var(--readaria-accent);
-  background: var(--readaria-accent-soft);
-  font-size: 14px;
-  line-height: 1.7;
-}
-
-.live-result strong {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.byok-section h2 {
-  margin: 0 0 18px;
+.article-body {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid rgba(27, 41, 58, 0.14);
+  color: rgba(27, 41, 58, 0.86);
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: 24px;
-  font-weight: 400;
+  font-size: 17px;
+  line-height: 1.85;
+}
+
+.article-body p {
+  margin: 0 0 20px;
+}
+
+.article-body p:last-child {
+  margin-bottom: 0;
+}
+
+.selfhost-cta {
+  margin-top: 48px;
+  text-align: center;
+}
+
+.selfhost-button {
+  display: inline-block;
+  padding: 13px 20px;
+  border-radius: 4px;
+  background: var(--readaria-navy);
+  color: var(--readaria-paper);
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: none;
 }
 
 .notice {
@@ -296,8 +550,8 @@ h3 {
 @media (max-width: 640px) {
   .demo-page { padding: 38px 18px 60px; }
   .demo-hero { margin-bottom: 42px; }
-  .featured-reading,
-  .byok-section { margin-top: 42px; }
+  .featured-reading { margin-top: 42px; }
+  .hero-topline { align-items: flex-start; }
   h3 { font-size: 23px; }
 }
 </style>

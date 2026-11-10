@@ -1,8 +1,10 @@
 """Unit tests for idempotent and demo-scoped demo content imports."""
 
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from psycopg2.extras import Json
 
 from scripts import demo_import_content as importer
 
@@ -99,3 +101,100 @@ def test_wipe_only_deletes_demo_owned_registry_rows_and_preserves_global_article
         "DELETE FROM global_articles" not in call.args[0]
         for call in cursor.execute.call_args_list
     )
+
+
+@pytest.mark.parametrize(
+    "article, expected_content",
+    [
+        (_article(content="Full curated article text."), "Full curated article text."),
+        (_article(), "Curated excerpt."),
+    ],
+)
+def test_global_article_import_uses_full_content_with_excerpt_fallback(
+    article, expected_content
+):
+    cursor = MagicMock()
+    cursor.fetchone.return_value = {"id": 41}
+
+    importer._ensure_global_article(cursor, article, "demo://source/demo-source")
+
+    update_call = next(
+        call
+        for call in cursor.execute.call_args_list
+        if call.args[0].lstrip().startswith("UPDATE global_articles")
+    )
+    assert update_call.args[1]["content"] == expected_content
+
+
+def test_article_registry_import_writes_language_and_clears_qa(monkeypatch):
+    cursor = MagicMock()
+    monkeypatch.setattr(
+        importer, "_ensure_feed", lambda cursor, source_name: (3, "demo://source/demo-source")
+    )
+    monkeypatch.setattr(importer, "_ensure_global_article", lambda cursor, article, feed_url: 41)
+    monkeypatch.setattr(
+        importer, "_ensure_legacy_article", lambda cursor, article, feed_id, feed_url: 42
+    )
+
+    importer._import_article(cursor, _article(language="en"), None)
+
+    registry_call = next(
+        call
+        for call in cursor.execute.call_args_list
+        if "INSERT INTO demo_content_registry" in call.args[0]
+    )
+    query, params = registry_call.args
+    assert "language" in query
+    assert "language = EXCLUDED.language" in query
+    assert "qa_json = '[]'::jsonb" in query
+    assert params == ("demo-article-01", 41, None, 0, "en")
+
+
+def test_podcast_registry_import_writes_language_and_curated_qa(monkeypatch):
+    cursor = MagicMock()
+    monkeypatch.setattr(importer, "_ensure_podcast", lambda cursor, podcast: 7)
+    monkeypatch.setattr(
+        importer, "_link_podcast_stories", lambda cursor, podcast_id, stories: None
+    )
+    qa = [{"question": "What happened?", "answer": "A curated answer."}]
+    podcast = {
+        "demo_id": "demo-podcast-en",
+        "title": "Demo podcast",
+        "audio_file": "podcast.mp3",
+        "language": "en",
+        "qa": qa,
+    }
+
+    importer._import_podcast(cursor, podcast)
+
+    query, params = cursor.execute.call_args.args
+    assert "INSERT INTO demo_content_registry" in query
+    assert "language = EXCLUDED.language" in query
+    assert "qa_json = EXCLUDED.qa_json" in query
+    assert params[:4] == ("demo-podcast-en", 7, 0, "en")
+    assert isinstance(params[4], Json)
+    assert params[4].adapted == qa
+
+
+def test_import_adds_registry_columns_idempotently_before_importing(monkeypatch):
+    cursor = MagicMock()
+    connection = MagicMock()
+    connection.__enter__.return_value = connection
+    connection.cursor.return_value.__enter__.return_value = cursor
+    monkeypatch.setattr(importer.psycopg2, "connect", lambda dsn: connection)
+    monkeypatch.setattr(importer, "_ensure_curator", lambda cursor: None)
+
+    importer.import_content(
+        {"podcasts": [], "articles": []},
+        Path("/tmp/demo-content.json"),
+        MagicMock(),
+        dsn="postgresql://demo",
+    )
+
+    queries = [" ".join(call.args[0].split()) for call in cursor.execute.call_args_list]
+    assert queries == [
+        "ALTER TABLE public.demo_content_registry "
+        "ADD COLUMN IF NOT EXISTS language VARCHAR(8) NOT NULL DEFAULT 'zh'",
+        "ALTER TABLE public.demo_content_registry "
+        "ADD COLUMN IF NOT EXISTS qa_json JSONB NOT NULL DEFAULT '[]'::jsonb",
+    ]

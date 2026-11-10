@@ -84,30 +84,36 @@ def _create_demo_connection(settings):
     return psycopg2.connect(**settings.postgres_config)
 
 
-def _load_registry(settings):
+def _load_registry(settings, language="en"):
     """Load public demo fields only; internal feed/user data stays in the DB."""
+    language_filter = "" if language is None else "AND r.language = %s"
+    language_params = () if language is None else (language,)
     with closing(_create_demo_connection(settings)) as connection:
         with connection.cursor(cursor_factory=RealDictCursor) as cursor:
             cursor.execute(
-                """
-                SELECT p.share_token, p.title, p.duration, p.created_at
+                f"""
+                SELECT
+                    p.share_token, p.title, p.description, p.duration, p.created_at,
+                    r.qa_json AS qa
                 FROM demo_content_registry r
                 JOIN podcasts p ON p.id = r.podcast_id
                 WHERE r.kind = 'podcast'
+                  {language_filter}
                 ORDER BY r.sort_order, r.created_at, r.demo_id
-                """
+                """,
+                language_params,
             )
             podcasts = [dict(row) for row in cursor.fetchall()]
             cursor.execute(
-                """
+                f"""
                 SELECT
                     r.demo_id,
                     ga.title,
                     ga.author,
                     ga.published_at,
-                    ga.language,
+                    r.language AS language,
                     ga.url AS original_url,
-                    ga.content AS excerpt,
+                    ga.content AS content,
                     r.tts_audio_path,
                     (
                         SELECT uf.feed_name
@@ -137,9 +143,10 @@ def _load_registry(settings):
                   ON ga.id = r.global_article_id
                  AND ga.source_feed_url LIKE %s
                 WHERE r.kind = 'article'
+                  {language_filter}
                 ORDER BY r.sort_order, r.created_at, r.demo_id
                 """,
-                (_DEMO_CURATOR_ID, _DEMO_CURATOR_ID, "demo://%"),
+                (_DEMO_CURATOR_ID, _DEMO_CURATOR_ID, "demo://%", *language_params),
             )
             articles = [dict(row) for row in cursor.fetchall()]
 
@@ -148,14 +155,33 @@ def _load_registry(settings):
         article["audio_url"] = (
             f"/static/demo/audio/{Path(tts_audio_path).name}" if tts_audio_path else None
         )
+        article["excerpt"] = (article.get("content") or "")[:400]
     return {"podcasts": podcasts, "articles": articles}
 
 
 def _article_list_item(article):
     return {
         key: article.get(key)
-        for key in ("demo_id", "title", "source_name", "summary", "excerpt")
+        for key in (
+            "demo_id",
+            "title",
+            "author",
+            "source_name",
+            "summary",
+            "excerpt",
+            "content",
+            "audio_url",
+            "published_at",
+            "language",
+            "original_url",
+        )
     }
+
+
+def _validate_demo_language(language: str) -> str:
+    if language not in {"en", "zh"}:
+        raise HTTPException(status_code=400, detail="Language must be en or zh")
+    return language
 
 
 class DemoSummaryRequest(BaseModel):
@@ -246,27 +272,29 @@ def create_demo_router(settings, redis_client) -> APIRouter:
     router = APIRouter(prefix="/api/demo", tags=["demo"])
 
     @router.get("/content")
-    def get_demo_content():
-        content = _load_registry(settings)
+    def get_demo_content(lang: str = "en"):
+        language = _validate_demo_language(lang)
+        content = _load_registry(settings, language)
         return {
             "podcasts": content["podcasts"],
             "articles": [_article_list_item(article) for article in content["articles"]],
         }
 
     @router.get("/articles")
-    def get_demo_articles():
-        content = _load_registry(settings)
+    def get_demo_articles(lang: str = "en"):
+        language = _validate_demo_language(lang)
+        content = _load_registry(settings, language)
         return {"articles": [_article_list_item(article) for article in content["articles"]]}
 
     @router.get("/articles/{demo_id}")
     def get_demo_article(demo_id: str):
-        content = _load_registry(settings)
+        content = _load_registry(settings, None)
         article = next(
             (item for item in content["articles"] if item["demo_id"] == demo_id), None
         )
         if article is None:
             raise HTTPException(status_code=404, detail="Demo article not found")
-        return article
+        return _article_list_item(article)
 
     @router.post("/summary")
     def create_demo_summary(

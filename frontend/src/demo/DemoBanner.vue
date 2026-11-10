@@ -1,7 +1,26 @@
+<script setup>
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+
+const copy = {
+  en: {
+    message: 'Demo mode — real AI-generated podcasts and articles.',
+    link: 'Self-host Readaria for free.',
+  },
+  zh: {
+    message: '演示模式 — 真实 AI 播客与文章。',
+    link: '免费自托管 Readaria。',
+  },
+}
+
+const route = useRoute()
+const text = computed(() => copy[route.query.lang === 'zh' ? 'zh' : 'en'])
+</script>
+
 <template>
   <aside class="demo-banner">
-    <span>Demo mode — AI interactions use your own API key (stored only in your browser) or</span>
-    <a href="https://github.com/Blacksheeppy123/readaria" target="_blank" rel="noopener noreferrer">self-host Readaria for free</a>
+    <span>{{ text.message }}</span>
+    <a href="https://github.com/Blacksheeppy123/readaria" target="_blank" rel="noopener noreferrer">{{ text.link }}</a>
   </aside>
 </template>
 

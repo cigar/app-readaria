@@ -11,8 +11,15 @@ async function parseResponse(response) {
   return data
 }
 
-export async function fetchDemoContent() {
-  const response = await fetch(`${demoApiBaseUrl}/api/demo/content`)
+export async function fetchDemoContent(lang = 'en') {
+  const response = await fetch(`${demoApiBaseUrl}/api/demo/content?lang=${encodeURIComponent(lang)}`)
+  return parseResponse(response)
+}
+
+export async function fetchDemoPodcastAudio(shareToken) {
+  const response = await fetch(
+    `${demoApiBaseUrl}/api/v1/share/podcast-audio/${encodeURIComponent(shareToken)}`,
+  )
   return parseResponse(response)
 }
 

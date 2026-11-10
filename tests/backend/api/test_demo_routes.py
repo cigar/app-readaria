@@ -109,8 +109,10 @@ async def test_demo_content_returns_curated_public_content():
             {
                 "share_token": "demo-demo-podcast-zh",
                 "title": "Demo podcast",
+                "description": "A curated demo podcast.",
                 "duration": 491,
                 "created_at": "2026-11-05T08:00:00+00:00",
+                "qa": [{"question": "Why demo?", "answer": "It shows the product."}],
             }
         ],
         "articles": [
@@ -123,6 +125,7 @@ async def test_demo_content_returns_curated_public_content():
                 "language": "zh",
                 "summary": "A concise summary.",
                 "excerpt": "The article excerpt.",
+                "content": "The full curated article text.",
                 "original_url": "https://example.com/articles/1",
                 "audio_url": None,
             }
@@ -139,15 +142,7 @@ async def test_demo_content_returns_curated_public_content():
     assert response.status_code == 200
     body = response.json()
     assert body["podcasts"] == registry_content["podcasts"]
-    assert body["articles"] == [
-        {
-            "demo_id": "demo-article-01",
-            "title": "A real article",
-            "source_name": "Demo Source",
-            "summary": "A concise summary.",
-            "excerpt": "The article excerpt.",
-        }
-    ]
+    assert body["articles"] == registry_content["articles"]
 
 
 async def test_demo_summary_requires_byok_key():

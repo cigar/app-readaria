@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 import bcrypt
 import psycopg2
-from psycopg2.extras import RealDictCursor
+from psycopg2.extras import Json, RealDictCursor
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -127,6 +127,22 @@ def _copy_audio(source: Path, destination: Path) -> bool:
     return False
 
 
+def _ensure_registry_schema(cursor) -> None:
+    """Migrate an existing live registry before reading or writing new fields."""
+    cursor.execute(
+        """
+        ALTER TABLE public.demo_content_registry
+        ADD COLUMN IF NOT EXISTS language VARCHAR(8) NOT NULL DEFAULT 'zh'
+        """
+    )
+    cursor.execute(
+        """
+        ALTER TABLE public.demo_content_registry
+        ADD COLUMN IF NOT EXISTS qa_json JSONB NOT NULL DEFAULT '[]'::jsonb
+        """
+    )
+
+
 def _ensure_curator(cursor) -> None:
     # The random secret is intentionally discarded and never logged. The account
     # is also inactive and excluded from all automatic content generation.
@@ -185,13 +201,14 @@ def _ensure_global_article(cursor, article: dict[str, Any], feed_url: str) -> in
     )
     row = cursor.fetchone()
     excerpt = article["excerpt"]
+    content = article.get("content") or excerpt
     language = article.get("language", "zh")
-    word_count, reading_time = _reading_metrics(excerpt, language)
+    word_count, reading_time = _reading_metrics(content, language)
     curated_values = {
         "title": article["title"],
         "author": article.get("author"),
         "published_at": article.get("published_at"),
-        "content": excerpt,
+        "content": content,
         "summary": article["summary"],
         "source_feed_url": feed_url,
         "source_type_id": "rss",
@@ -244,7 +261,7 @@ def _ensure_global_article(cursor, article: dict[str, Any], feed_url: str) -> in
             article["title"],
             article.get("author"),
             article.get("published_at"),
-            excerpt,
+            content,
             article["summary"],
             feed_url,
             language,
@@ -332,20 +349,23 @@ def _import_article(cursor, article: dict[str, Any], tts_audio_path: str | None)
     cursor.execute(
         """
         INSERT INTO demo_content_registry (
-            demo_id, kind, global_article_id, tts_audio_path, sort_order
-        ) VALUES (%s, 'article', %s, %s, %s)
+            demo_id, kind, global_article_id, tts_audio_path, sort_order, language
+        ) VALUES (%s, 'article', %s, %s, %s, %s)
         ON CONFLICT (demo_id) DO UPDATE SET
             kind = EXCLUDED.kind,
             podcast_id = NULL,
             global_article_id = EXCLUDED.global_article_id,
             tts_audio_path = EXCLUDED.tts_audio_path,
-            sort_order = EXCLUDED.sort_order
+            sort_order = EXCLUDED.sort_order,
+            language = EXCLUDED.language,
+            qa_json = '[]'::jsonb
         """,
         (
             article["demo_id"],
             global_article_id,
             tts_audio_path,
             article.get("sort_order", 0),
+            language,
         ),
     )
 
@@ -449,16 +469,24 @@ def _import_podcast(cursor, podcast: dict[str, Any]) -> None:
     cursor.execute(
         """
         INSERT INTO demo_content_registry (
-            demo_id, kind, podcast_id, sort_order
-        ) VALUES (%s, 'podcast', %s, %s)
+            demo_id, kind, podcast_id, sort_order, language, qa_json
+        ) VALUES (%s, 'podcast', %s, %s, %s, %s)
         ON CONFLICT (demo_id) DO UPDATE SET
             kind = EXCLUDED.kind,
             podcast_id = EXCLUDED.podcast_id,
             global_article_id = NULL,
             tts_audio_path = NULL,
-            sort_order = EXCLUDED.sort_order
+            sort_order = EXCLUDED.sort_order,
+            language = EXCLUDED.language,
+            qa_json = EXCLUDED.qa_json
         """,
-        (podcast["demo_id"], podcast_id, podcast.get("sort_order", 0)),
+        (
+            podcast["demo_id"],
+            podcast_id,
+            podcast.get("sort_order", 0),
+            podcast.get("language", "zh"),
+            Json(podcast.get("qa", [])),
+        ),
     )
 
 
@@ -504,6 +532,7 @@ def import_content(data: dict[str, Any], input_path: Path, settings, dsn: str | 
     try:
         with connection:
             with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+                _ensure_registry_schema(cursor)
                 _ensure_curator(cursor)
                 # Articles are imported first so podcast stories in the same
                 # input can resolve their demo article references by URL.
