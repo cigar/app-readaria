@@ -77,7 +77,8 @@
       "tagline": "Building AI-Powered Knowledge Management Tools",
       "description": "We create innovative solutions that help people discover, organize, and consume information more effectively. Take back control of your information diet.",
       "cta": "Try Readaria",
-      "learnMore": "Learn More"
+      "learnMore": "Learn More",
+      "github": "GitHub"
     },
     "about": {
       "title": "About MarlinWorks",
@@ -108,7 +109,8 @@
           "title": "Mobile-First PWA",
           "description": "Install on your phone for an app-like experience with offline support. Works seamlessly across all devices."
         }
-      }
+      },
+      "openSource": "Open source under AGPLv3 — free to self-host, or use the hosted version."
     },
     "tech": {
       "title": "Built with Modern Technologies",
@@ -121,7 +123,9 @@
       "title": "Contact Us",
       "privacy": "Privacy Policy",
       "terms": "Terms of Service",
-      "copyright": "© 2026 MarlinWorks Limited. All rights reserved."
+      "copyright": "© 2026 MarlinWorks Limited. All rights reserved.",
+      "github": "GitHub",
+      "selfHost": "Self-Hosting Guide"
     }
   },
   "login": {
