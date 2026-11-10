@@ -30,6 +30,14 @@
           >
             {{ $t('company.hero.learnMore') }}
           </button>
+          <a
+            class="cta-btn secondary"
+            href="https://github.com/Blacksheeppy123/readaria"
+            target="_blank"
+            rel="noopener"
+          >
+            {{ $t('company.hero.github') }}
+          </a>
         </div>
       </div>
     </section>
@@ -48,6 +56,12 @@
       <div class="section-content">
         <h2 class="section-title">{{ $t('company.product.title') }}</h2>
         <p class="product-subtitle">{{ $t('company.product.subtitle') }}</p>
+        <p class="open-source-note">
+          {{ $t('company.product.openSource') }}
+          <a href="https://github.com/Blacksheeppy123/readaria" target="_blank" rel="noopener">GitHub</a>
+          ·
+          <a href="https://github.com/Blacksheeppy123/readaria/blob/main/docs/self-hosting.md" target="_blank" rel="noopener">{{ $t('company.contact.selfHost') }}</a>
+        </p>
         <p class="section-text">{{ $t('company.product.description') }}</p>
 
         <!-- Product Demo / Screenshot placeholder -->
@@ -110,6 +124,10 @@
           <a href="mailto:you@example.com">you@example.com</a>
         </p>
         <div class="footer-links">
+          <a href="https://github.com/Blacksheeppy123/readaria" target="_blank" rel="noopener">{{ $t('company.contact.github') }}</a>
+          <span class="separator">|</span>
+          <a href="https://github.com/Blacksheeppy123/readaria/blob/main/docs/self-hosting.md" target="_blank" rel="noopener">{{ $t('company.contact.selfHost') }}</a>
+          <span class="separator">|</span>
           <router-link to="/privacy">{{ $t('company.contact.privacy') }}</router-link>
           <span class="separator">|</span>
           <router-link to="/terms">{{ $t('company.contact.terms') }}</router-link>
@@ -301,6 +319,24 @@ const scrollToProduct = () => {
   background: rgba(251, 247, 240, 0.1);
   border-color: rgba(251, 247, 240, 0.7);
   transform: translateY(-2px);
+}
+
+a.cta-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.open-source-note {
+  margin-top: 12px;
+  font-size: 15px;
+  opacity: 0.85;
+}
+
+.open-source-note a {
+  color: inherit;
+  font-weight: 600;
 }
 
 /* Section Styles */

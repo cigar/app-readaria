@@ -77,7 +77,8 @@
       "tagline": "构建 AI 驱动的知识管理工具",
       "description": "我们创造创新的解决方案，帮助人们更有效地发现、组织和消费信息。夺回对信息摄入的控制权。",
       "cta": "试用 Readaria",
-      "learnMore": "了解更多"
+      "learnMore": "了解更多",
+      "github": "GitHub"
     },
     "about": {
       "title": "关于 MarlinWorks",
@@ -108,7 +109,8 @@
           "title": "移动优先 PWA",
           "description": "安装到手机上获得类似应用的体验，支持离线使用。在所有设备上无缝工作。"
         }
-      }
+      },
+      "openSource": "以 AGPLv3 开源——可免费自托管，也可使用托管版。"
     },
     "tech": {
       "title": "使用现代技术构建",
@@ -121,7 +123,9 @@
       "title": "联系我们",
       "privacy": "隐私政策",
       "terms": "服务条款",
-      "copyright": "© 2026 MarlinWorks Limited. 保留所有权利。"
+      "copyright": "© 2026 MarlinWorks Limited. 保留所有权利。",
+      "github": "GitHub",
+      "selfHost": "自托管指南"
     }
   },
   "login": {
