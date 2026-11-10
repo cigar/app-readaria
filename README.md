@@ -5,6 +5,11 @@ Self-hosted, mobile-first RSS reading with text-to-speech and AI-generated podca
 **[Live demo](https://demo.readaria.com)** · Self-host with Docker below · [简体中文说明](README.zh-CN.md)
 
 <p align="center">
+  <a href="https://demo.readaria.com/media/readaria-demo-v1.mp4"><img src="docs/screenshots/demo-video.gif" alt="Readaria demo: articles become multi-speaker AI podcasts" width="640"></a><br>
+  <a href="https://demo.readaria.com/media/readaria-demo-v1.mp4">▶ Watch the full demo (80s)</a>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/reading-desktop.png" alt="Readaria desktop reading layout with article list and AI summary" width="720">
 </p>
 <p align="center">

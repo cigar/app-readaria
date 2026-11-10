@@ -19,6 +19,8 @@ const copy = {
     hideArticle: 'Hide article',
     openOriginal: 'Open original',
     articleAudio: 'Article audio',
+    videoHeading: 'Watch the demo',
+    videoCaption: 'RSS reading, AI summaries and multi-speaker podcasts — in 80 seconds.',
     audioUnsupported: 'Your browser does not support audio playback.',
     selfHost: 'Self-host Readaria — free and open source',
     loading: 'Loading featured content…',
@@ -38,6 +40,8 @@ const copy = {
     hideArticle: '收起全文',
     openOriginal: '查看原文',
     articleAudio: '文章朗读',
+    videoHeading: '观看演示',
+    videoCaption: '80 秒看懂 RSS 阅读、AI 摘要与多人播客。',
     audioUnsupported: '你的浏览器不支持音频播放。',
     selfHost: '免费自托管 Readaria — 开源且可掌控',
     loading: '正在加载精选内容…',
@@ -156,6 +160,23 @@ function toggleQuestion(key) {
       <h1>{{ text.heroTitle }}<br><em>{{ text.heroAccent }}</em></h1>
       <p class="hero-copy">{{ text.heroCopy }}</p>
     </header>
+
+    <section class="demo-video" :aria-label="text.videoHeading">
+      <div class="section-heading">
+        <h2>{{ text.videoHeading }}</h2>
+      </div>
+      <video
+        class="demo-video-player"
+        controls
+        preload="none"
+        playsinline
+        :poster="`${demoApiBaseUrl}/media/poster.png`"
+        :src="`${demoApiBaseUrl}/media/readaria-demo-v1.mp4`"
+      >
+        {{ text.audioUnsupported }}
+      </video>
+      <p class="video-caption">{{ text.videoCaption }}</p>
+    </section>
 
     <section v-if="podcasts.length" class="featured-podcast" :aria-label="text.featuredPodcast">
       <div class="section-heading">
@@ -335,6 +356,25 @@ h1 em {
 
 .featured-reading {
   margin-top: 56px;
+}
+
+.demo-video {
+  margin-top: 40px;
+}
+
+.demo-video-player {
+  display: block;
+  width: min(760px, 100%);
+  margin-top: 20px;
+  border: 1px solid rgba(27, 41, 58, 0.18);
+  border-radius: 6px;
+  background: #000;
+}
+
+.video-caption {
+  margin: 12px 0 0;
+  color: rgba(27, 41, 58, 0.62);
+  font-size: 13px;
 }
 
 .section-heading {
