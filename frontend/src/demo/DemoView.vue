@@ -170,8 +170,9 @@ function toggleQuestion(key) {
         controls
         preload="none"
         playsinline
-        :poster="`${demoApiBaseUrl}/media/poster.png`"
-        :src="`${demoApiBaseUrl}/media/readaria-demo-v1.mp4`"
+        :key="language"
+        :poster="`${demoApiBaseUrl}/media/${language === 'zh' ? 'poster.png' : 'poster-en.png'}`"
+        :src="`${demoApiBaseUrl}/media/${language === 'zh' ? 'readaria-demo-v1.mp4' : 'readaria-demo-en-v1.mp4'}`"
       >
         {{ text.audioUnsupported }}
       </video>

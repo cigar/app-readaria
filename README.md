@@ -5,17 +5,15 @@ Self-hosted, mobile-first RSS reading with text-to-speech and AI-generated podca
 **[Live demo](https://demo.readaria.com)** · Self-host with Docker below · [简体中文说明](README.zh-CN.md)
 
 <p align="center">
-  <a href="https://demo.readaria.com/media/readaria-demo-v1.mp4"><img src="docs/screenshots/demo-video.gif" alt="Readaria demo: articles become multi-speaker AI podcasts" width="640"></a><br>
-  <a href="https://demo.readaria.com/media/readaria-demo-v1.mp4">▶ Watch the full demo (80s)</a>
+  <a href="https://demo.readaria.com/media/readaria-demo-en-v1.mp4"><img src="docs/screenshots/demo-video-en.gif" alt="Readaria demo: articles become multi-speaker AI podcasts" width="640"></a><br>
+  <a href="https://demo.readaria.com/media/readaria-demo-en-v1.mp4">▶ Watch the full demo (80s)</a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/reading-desktop.png" alt="Readaria desktop reading layout with article list and AI summary" width="720">
+  <img src="docs/screenshots/demo-article-en.png" alt="Readaria demo: AI summary and full-text reading of a real article" width="720">
 </p>
 <p align="center">
-  <img src="docs/screenshots/feed-mobile.png" alt="Readaria mobile feed timeline" width="240">
-  <img src="docs/screenshots/article-mobile.png" alt="Readaria mobile article view with AI summary and listen button" width="240">
-  <img src="docs/screenshots/demo-showcase.png" alt="Readaria public demo with pre-generated AI podcasts" width="240">
+  <img src="docs/screenshots/demo-podcast-en.png" alt="Readaria demo: inline AI podcast player with curated Q&A" width="720">
 </p>
 
 ## Features
