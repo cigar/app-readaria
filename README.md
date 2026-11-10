@@ -27,6 +27,17 @@ Self-hosted, mobile-first RSS reading with text-to-speech and AI-generated podca
 - **Mobile and desktop**: an installable Vue PWA with a mobile-first interface, desktop reading layout, playback queue, and Media Session integration.
 - **Optional feed routes**: subscribe to RSSHub URLs for supported platforms, including compatible WeChat routes.
 
+## Comparison
+
+| | Readaria | FreshRSS | Miniflux |
+|---|---|---|---|
+| TTS / article narration | ✅ server-side, multi-provider | ❌ | ❌ |
+| AI podcast from feeds | ✅ scheduled or on-demand | ❌ | ❌ |
+| AI summaries / Q&A | ✅ BYOK (OpenAI-compatible, OpenRouter fallback) | ❌ | ❌ |
+| Mobile | installable PWA, Media Session | PWA / 3rd-party apps | 3rd-party apps |
+| Self-host | one-command Docker | Docker | single binary / Docker |
+| License | AGPLv3 | AGPLv3 | Apache 2.0 |
+
 ## Quick Start (Docker)
 
 Prerequisites: Docker with Docker Compose v2.
