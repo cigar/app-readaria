@@ -36,8 +36,16 @@ class Settings(BaseSettings):
     openrouter_model: str = "moonshotai/kimi-k2.5"
 
     # ---- TTS Provider 配置 ----
-    # 可选: "openai" | "azure" | "google" (默认优先使用 google，其次是 azure，最后是 openai)
+    # 可选: "openai" | "azure" | "google" | "cloudflare"
     tts_provider: str = "google"  # 默认 TTS 提供商
+
+    # ---- Cloudflare Workers AI TTS 配置 ----
+    cloudflare_tts_worker_url: str = ""
+    cloudflare_tts_worker_secret: str = ""
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = ""
+    cloudflare_tts_model: str = "@cf/deepgram/aura-2-en"
+    cloudflare_tts_speaker: str = "luna"
 
     # ---- Google Cloud TTS 配置 ----
     # 使用 Google Cloud Text-to-Speech API

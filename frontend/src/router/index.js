@@ -226,6 +226,18 @@ const router = createRouter({
       component: () => import('@/views/OnboardingPathView.vue'),
       meta: { titleKey: 'onboarding.path.title', requiresAuth: true, hideTabbar: true, desktopBare: true }
     },
+    {
+      path: '/curated',
+      name: 'curated-daily',
+      component: () => import('@/views/CuratedDailyView.vue'),
+      meta: { title: '每日外刊精选', requiresAuth: true }
+    },
+    {
+      path: '/learning',
+      name: 'learning-hub',
+      component: () => import('@/views/LearningHubView.vue'),
+      meta: { title: '分级精读与生词本', requiresAuth: true }
+    },
     ...(isDemoMode ? [{ path: '/demo', redirect: '/' }] : [])
     // Week 5 Cleanup (2025-11-20): WeChatConfigView route removed
     // Reason: Migrated to RSSHub-CookieCloud solution - Cookie 配置现在通过浏览器插件完成

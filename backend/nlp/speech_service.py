@@ -140,6 +140,10 @@ def get_speech_service(settings) -> SpeechService:
         # OpenAI TTS
         from backend.nlp.openai_speech import OpenAISpeechService
         _speech_service_instance = OpenAISpeechService(settings)
+    elif provider == 'cloudflare':
+        # Cloudflare Workers AI TTS (Aura-2 / MeloTTS)
+        from backend.nlp.cloudflare_speech import CloudflareSpeechService
+        _speech_service_instance = CloudflareSpeechService(settings)
     else:
         raise ValueError(f"不支持的 TTS provider: {provider}")
 

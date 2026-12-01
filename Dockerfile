@@ -8,7 +8,7 @@ ENV VITE_DEMO_MODE=$VITE_DEMO_MODE
 WORKDIR /app/frontend
 
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
+RUN npm_config_onnxruntime_node_install_cuda=skip npm ci
 
 COPY frontend/ ./
 RUN npm run build

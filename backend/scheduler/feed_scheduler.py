@@ -11,6 +11,7 @@ from datetime import datetime
 import asyncio
 from backend.utils.feed_refresher import FeedRefresher
 from backend.services.cache_cleaner import run_cache_cleanup
+from backend.services.curated_news_service import CuratedNewsService
 from backend.services.feed_validation import validate_candidate_feeds
 from core.config.settings import settings
 import logging
@@ -276,6 +277,23 @@ class FeedScheduler:
             asyncio.set_event_loop(None)
             loop.close()
 
+    def _run_daily_curated_refresh(self):
+        """每日精选外文主题（5 主题 x 10 篇）刷新任务"""
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            service = CuratedNewsService(db_manager=self.db_manager, rss_fetcher=self.rss_fetcher)
+            loop.run_until_complete(asyncio.wait_for(service.refresh_daily_topics(), timeout=600))
+        except Exception as e:
+            logger.error("每日精选主题刷新失败", extra={"error": str(e)})
+        finally:
+            try:
+                loop.run_until_complete(loop.shutdown_asyncgens())
+            except Exception:
+                pass
+            asyncio.set_event_loop(None)
+            loop.close()
+
     def _run_feed_validation(self):
         """运行候选 feed 验证任务"""
         try:
@@ -334,6 +352,23 @@ class FeedScheduler:
             asyncio.set_event_loop(None)
             loop.close()
 
+    def _run_daily_curated_refresh(self):
+        """每日精选外文主题（5 主题 x 10 篇）刷新任务"""
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            service = CuratedNewsService(db_manager=self.db_manager, rss_fetcher=self.rss_fetcher)
+            loop.run_until_complete(asyncio.wait_for(service.refresh_daily_topics(), timeout=600))
+        except Exception as e:
+            logger.error("每日精选主题刷新失败", extra={"error": str(e)})
+        finally:
+            try:
+                loop.run_until_complete(loop.shutdown_asyncgens())
+            except Exception:
+                pass
+            asyncio.set_event_loop(None)
+            loop.close()
+
     def start(self):
         """启动定时任务调度器"""
         if self.is_running:
@@ -383,6 +418,16 @@ class FeedScheduler:
                     replace_existing=True,
                     coalesce=True
                 )
+
+            # 添加每日精选外文报道任务：每天早上6点执行（5主题 x 10篇）
+            self.scheduler.add_job(
+                self._run_daily_curated_refresh,
+                trigger=CronTrigger(hour=6, minute=0),
+                id='daily_curated_topics_refresh',
+                name='每日精选外文主题刷新',
+                replace_existing=True,
+                coalesce=True
+            )
 
             # 也可以添加更频繁的任务，比如每30分钟
             # self.scheduler.add_job(

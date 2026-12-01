@@ -406,6 +406,8 @@ const handleImportOpml = async (event) => {
 
     <!-- My content -->
     <van-cell-group inset :title="$t('me.myContent')">
+      <van-cell title="每日外刊精选（5 主题）" label="科技 / 财经 / 体育 / 生活 / 旅行" is-link @click="router.push({ name: 'curated-daily' })" />
+      <van-cell title="分级精读与生词本" label="CEFR 等级测试、超纲词与长难句解析" is-link @click="router.push({ name: 'learning-hub' })" />
       <van-cell :title="$t('me.manageFeeds')" is-link @click="router.push({ name: 'feed-manage' })" />
       <van-cell :title="$t('me.mySaved')" is-link @click="router.push({ name: 'saved' })" />
     </van-cell-group>

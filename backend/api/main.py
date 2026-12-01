@@ -4350,6 +4350,37 @@ async def create_experience_podcast(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+from backend.api.routes.curated import create_curated_router
+from backend.api.routes.tts_sync import create_tts_sync_router
+from backend.api.routes.learning import create_learning_router
+
+try:
+    _sync_speech_service = get_speech_service(settings)
+except Exception:
+    _sync_speech_service = None
+
+app.include_router(
+    create_curated_router(
+        db_manager=db_manager,
+        rss_fetcher=rss_fetcher,
+        get_current_user=get_current_user,
+    )
+)
+app.include_router(
+    create_tts_sync_router(
+        db_manager=db_manager,
+        speech_service=_sync_speech_service,
+        get_current_user=get_current_user,
+    )
+)
+app.include_router(
+    create_learning_router(
+        db_manager=db_manager,
+        get_current_user=get_current_user,
+        openai_client=getattr(nlp_processor, "openai_client", None),
+    )
+)
+
 # Optional public demo. Self-hosted/default installs do not import Redis, mount
 # demo routes, or expose demo assets unless DEMO_MODE is explicitly enabled.
 if settings.demo_mode:

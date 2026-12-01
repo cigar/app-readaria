@@ -77,6 +77,26 @@ export const usePlayerStore = defineStore('player', () => {
   // ===== 播放设置 =====
   const playbackRate = ref(1.0) // 播放速度 (0.75 - 2.0)
   const volume = ref(1.0) // 音量 (0 - 1)
+  const playMode = ref(localStorage.getItem('tts_play_mode') || 'sequential') // 'sequential' | 'single_once' | 'single_loop'
+  const selectedVoiceId = ref(localStorage.getItem('tts_voice_id') || 'jack') // 'jack' | 'rose' | 'oliver' | 'emma'
+
+  const setPlayMode = (mode) => {
+    if (!['sequential', 'single_once', 'single_loop'].includes(mode)) return
+    playMode.value = mode
+    localStorage.setItem('tts_play_mode', mode)
+  }
+
+  const cyclePlayMode = () => {
+    const order = ['sequential', 'single_once', 'single_loop']
+    const next = order[(order.indexOf(playMode.value) + 1) % order.length]
+    setPlayMode(next)
+    return next
+  }
+
+  const setSelectedVoice = (voiceId) => {
+    selectedVoiceId.value = voiceId
+    localStorage.setItem('tts_voice_id', voiceId)
+  }
 
   // ===== TTS 实例引用 =====
   let openAITts = null // useOpenAITts 返回的实例（优先，兼容旧代码）
@@ -1053,7 +1073,16 @@ export const usePlayerStore = defineStore('player', () => {
     // 记录当前文章完成播放（无论是否连播下一篇）
     const completedArticle = currentArticle.value
     trackAudioCompleted({ article_id: completedArticle?.id || completedArticle?.url })
-    // 自动播放下一篇
+    if (playMode.value === 'single_loop' && completedArticle) {
+      await playArticle(completedArticle)
+      return
+    }
+    if (playMode.value === 'single_once') {
+      showToast({ message: t('player.playbackComplete'), icon: 'success' })
+      stop()
+      return
+    }
+    // 自动播放下一篇 (sequential)
     if (playlist.value.length > 0 && currentIndex.value < playlist.value.length - 1) {
       await playNext()
     } else {
@@ -1375,6 +1404,8 @@ export const usePlayerStore = defineStore('player', () => {
     progress,
     playbackRate,
     volume,
+    playMode,
+    selectedVoiceId,
     currentTier, // 新增：当前 TTS 层级
     tierStatus, // 新增：TTS 层级状态
 
@@ -1396,6 +1427,9 @@ export const usePlayerStore = defineStore('player', () => {
     playPrevious,
     playAtIndex,
     setPlaybackRate,
+    setPlayMode,
+    cyclePlayMode,
+    setSelectedVoice,
     updateProgress,
     onPlaybackEnd,
     onNextTrackHandoff, // 快速交接簿记（Fix 1）
