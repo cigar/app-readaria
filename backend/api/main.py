@@ -2430,6 +2430,27 @@ def _get_tts_request_context(
         language=current_user.get('preferred_language', 'en')
     )
     if not article:
+        with db_manager.connection_scope():
+            with db_manager.pg_conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, title, content, summary, language
+                    FROM global_articles
+                    WHERE id = %s
+                    """,
+                    (int(article_id),),
+                )
+                row = cur.fetchone()
+        if row:
+            article = {
+                "id": row[0],
+                "global_article_id": row[0],
+                "title": row[1] or "",
+                "content": row[2] or row[3] or row[1] or "",
+                "summary": row[3] or "",
+                "language": row[4] or "en",
+            }
+    if not article:
         raise HTTPException(status_code=404, detail="文章不存在")
 
     speech_service = get_speech_service(settings)
