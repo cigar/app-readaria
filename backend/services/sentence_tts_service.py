@@ -222,7 +222,7 @@ class SentenceTTSService:
         resolved_id = persona["id"]
 
         cached = self._get_cached_record(article_id, resolved_id)
-        if cached:
+        if cached and cached.get("audio_path") and Path(cached["audio_path"]).exists():
             cached["voice"] = persona
             return cached
 
