@@ -1,7 +1,9 @@
 """Cloudflare Workers AI free-tier TTS service (@cf/deepgram/aura-2-en)."""
 
+import hashlib
 import logging
-from typing import AsyncIterator, Optional
+import re
+from typing import AsyncIterator, List, Optional
 
 import httpx
 
@@ -9,12 +11,67 @@ from backend.nlp.speech_service import SpeechService
 
 logger = logging.getLogger(__name__)
 
+_VALID_AURA_SPEAKERS = {
+    "amalthea", "andromeda", "apollo", "arcas", "aries", "asteria", "athena", "atlas",
+    "aurora", "callista", "cora", "cordelia", "delia", "draco", "electra", "harmonia",
+    "helena", "hera", "hermes", "hyperion", "iris", "janus", "juno", "jupiter",
+    "luna", "mars", "minerva", "neptune", "odysseus", "ophelia", "orion", "orpheus",
+    "pandora", "phoebe", "pluto", "saturn", "thalia", "theia", "vesta", "zeus",
+}
+
 _DEFAULT_SPEAKER_MAP = {
     "jack": "orion",
     "rose": "luna",
     "oliver": "apollo",
     "emma": "athena",
+    "default": "luna",
+    "en-us-tiana:dragonhdflashlatestneural": "luna",
+    "en-us-jimmie:dragonhdflashlatestneural": "orion",
+    "en-us-ava:dragonlatestneural": "athena",
+    "en-us-andrew:dragonlatestneural": "apollo",
+    "zh-cn-xiaoxiao:dragonhdflashlatestneural": "luna",
+    "zh-cn-yunyi:dragonhdflashlatestneural": "orion",
+    "zh-cn-yunyangneural": "apollo",
+    "zh-cn-xiaoyi:dragonhdflashlatestneural": "asteria",
+    "zh-cn-xiaohan:dragonhdflashlatestneural": "athena",
+    "zh-cn-xiaoshuang:dragonhdflashlatestneural": "luna",
 }
+
+_EDGE_FALLBACK_VOICE_MAP = {
+    "orion": "en-US-GuyNeural",
+    "luna": "en-US-JennyNeural",
+    "apollo": "en-GB-RyanNeural",
+    "athena": "en-GB-SoniaNeural",
+    "asteria": "en-US-AriaNeural",
+}
+
+
+def _chunk_text_for_tts(text: str, max_chars: int = 1500) -> List[str]:
+    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
+    if not cleaned:
+        return []
+    if len(cleaned) <= max_chars:
+        return [cleaned]
+
+    chunks: List[str] = []
+    current = ""
+    for sent in re.split(r"(?<=[.!?。！？])\s+", cleaned):
+        if not sent:
+            continue
+        if len(current) + len(sent) + 1 <= max_chars:
+            current = f"{current} {sent}".strip()
+        else:
+            if current:
+                chunks.append(current)
+            if len(sent) <= max_chars:
+                current = sent
+            else:
+                for i in range(0, len(sent), max_chars):
+                    chunks.append(sent[i : i + max_chars])
+                current = ""
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 class CloudflareSpeechService(SpeechService):
@@ -45,7 +102,22 @@ class CloudflareSpeechService(SpeechService):
         if not voice:
             return self.default_speaker
         low = voice.strip().lower()
-        return _DEFAULT_SPEAKER_MAP.get(low, low)
+        mapped = _DEFAULT_SPEAKER_MAP.get(low, low)
+        if mapped in _VALID_AURA_SPEAKERS:
+            return mapped
+        if "male" in low or "yun" in low or "jimmie" in low or "andrew" in low:
+            return "orion"
+        return self.default_speaker
+
+    def _get_cache_key(
+        self,
+        text: str,
+        voice: Optional[str] = None,
+        article_id: Optional[str] = None,
+    ) -> str:
+        speaker = self._resolve_speaker(voice)
+        raw = f"cf:{self.model}:{speaker}:{article_id or ''}:{text}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     async def synthesize(
         self,
@@ -57,7 +129,6 @@ class CloudflareSpeechService(SpeechService):
         use_cache: bool = True,
     ) -> bytes:
         speaker = self._resolve_speaker(voice)
-        payload = {"text": text, "speaker": speaker, "model": self.model}
         headers = {"Content-Type": "application/json"}
         if self._use_worker:
             if self.worker_secret:
@@ -65,13 +136,45 @@ class CloudflareSpeechService(SpeechService):
         else:
             headers["Authorization"] = f"Bearer {self.api_token}"
 
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            resp = await client.post(self.endpoint, json=payload, headers=headers)
-            if resp.status_code >= 400:
-                raise RuntimeError(
-                    f"Cloudflare TTS failed ({resp.status_code}): {resp.text[:300]}"
-                )
-            return resp.content
+        chunks = _chunk_text_for_tts(text)
+        if not chunks:
+            return b""
+
+        audio_parts: List[bytes] = []
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                for chunk in chunks:
+                    payload = {"text": chunk, "speaker": speaker, "model": self.model}
+                    resp = await client.post(self.endpoint, json=payload, headers=headers)
+                    if resp.status_code >= 400:
+                        raise RuntimeError(
+                            f"Cloudflare TTS failed ({resp.status_code}): {resp.text[:300]}"
+                        )
+                    audio_parts.append(resp.content)
+            return b"".join(audio_parts)
+        except Exception as cf_err:
+            logger.warning("Cloudflare TTS unavailable (%s), falling back to edge-tts", cf_err)
+            return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang=lang)
+
+    async def _synthesize_edge_fallback(
+        self,
+        text: str,
+        speaker: str,
+        lang: Optional[str] = None,
+    ) -> bytes:
+        import edge_tts
+
+        if lang and lang.startswith("zh"):
+            edge_voice = "zh-CN-YunxiNeural" if speaker in ("orion", "apollo") else "zh-CN-XiaoxiaoNeural"
+        else:
+            edge_voice = _EDGE_FALLBACK_VOICE_MAP.get(speaker, "en-US-JennyNeural")
+
+        communicate = edge_tts.Communicate(text, edge_voice)
+        buf = bytearray()
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                buf.extend(chunk["data"])
+        return bytes(buf)
 
     async def synthesize_stream(
         self,
