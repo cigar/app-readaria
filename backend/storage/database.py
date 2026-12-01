@@ -790,6 +790,21 @@ class DatabaseManager:
                         feed_row = uf
                         break
                 if not feed_row:
+                    cur.execute(
+                        "SELECT 1 FROM daily_curated_issues WHERE article_id = %s LIMIT 1",
+                        (article_id,),
+                    )
+                    if cur.fetchone():
+                        return {
+                            "id": article["id"],
+                            "global_article_id": article["id"],
+                            "title": article["title"] or "",
+                            "summary": article["summary"] or "",
+                            "content": article["content"] or article["summary"] or article["title"] or "",
+                            "cover_image": article["cover_image"],
+                            "source": article["source_feed_url"] or "Curated",
+                            "language": "en",
+                        }
                     return None
 
                 localized_summary = self.get_article_summary(article_id, language)

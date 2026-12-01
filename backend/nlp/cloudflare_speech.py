@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import re
+import time
 from typing import AsyncIterator, List, Optional
 
 import httpx
@@ -84,6 +85,7 @@ class CloudflareSpeechService(SpeechService):
         self.api_token = (getattr(settings, "cloudflare_api_token", "") or "").strip()
         self.model = getattr(settings, "cloudflare_tts_model", "@cf/deepgram/aura-2-en")
         self.default_speaker = getattr(settings, "cloudflare_tts_speaker", "luna")
+        self._cf_quota_exhausted_until = 0.0
 
         if self.worker_url:
             self.endpoint = self.worker_url
@@ -140,6 +142,9 @@ class CloudflareSpeechService(SpeechService):
         if not chunks:
             return b""
 
+        if time.time() < self._cf_quota_exhausted_until:
+            return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang=lang)
+
         audio_parts: List[bytes] = []
         try:
             async with httpx.AsyncClient(timeout=60.0) as client:
@@ -147,6 +152,8 @@ class CloudflareSpeechService(SpeechService):
                     payload = {"text": chunk, "speaker": speaker, "model": self.model}
                     resp = await client.post(self.endpoint, json=payload, headers=headers)
                     if resp.status_code >= 400:
+                        if "4006" in resp.text or "free allocation" in resp.text:
+                            self._cf_quota_exhausted_until = time.time() + 1800
                         raise RuntimeError(
                             f"Cloudflare TTS failed ({resp.status_code}): {resp.text[:300]}"
                         )
