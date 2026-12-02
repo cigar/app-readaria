@@ -46,6 +46,14 @@ _EDGE_FALLBACK_VOICE_MAP = {
     "asteria": "en-US-AriaNeural",
 }
 
+_KOKORO_VOICE_MAP = {
+    "orion": "am_michael",
+    "luna": "af_heart",
+    "apollo": "bm_george",
+    "athena": "bf_emma",
+    "asteria": "af_bella",
+}
+
 
 def _chunk_text_for_tts(text: str, max_chars: int = 1500) -> List[str]:
     cleaned = re.sub(r"\s+", " ", (text or "")).strip()
@@ -79,6 +87,7 @@ class CloudflareSpeechService(SpeechService):
     """Cloudflare Workers AI TTS client (supports Worker endpoint or Direct REST API)."""
 
     def __init__(self, settings):
+        self.kokoro_url = (getattr(settings, "kokoro_tts_url", "") or "").strip()
         self.worker_url = (getattr(settings, "cloudflare_tts_worker_url", "") or "").strip()
         self.worker_secret = (getattr(settings, "cloudflare_tts_worker_secret", "") or "").strip()
         self.account_id = (getattr(settings, "cloudflare_account_id", "") or "").strip()
@@ -142,6 +151,12 @@ class CloudflareSpeechService(SpeechService):
         if not chunks:
             return b""
 
+        # Tier 0: Local LAN Kokoro-82M (free, ultra-natural podcast voices on Mac)
+        if self.kokoro_url:
+            kokoro_audio = await self._try_synthesize_kokoro(text=text, speaker=speaker, lang=lang)
+            if kokoro_audio:
+                return kokoro_audio
+
         if time.time() < self._cf_quota_exhausted_until:
             return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang=lang)
 
@@ -162,6 +177,35 @@ class CloudflareSpeechService(SpeechService):
         except Exception as cf_err:
             logger.warning("Cloudflare TTS unavailable (%s), falling back to edge-tts", cf_err)
             return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang=lang)
+
+    async def _try_synthesize_kokoro(
+        self,
+        text: str,
+        speaker: str,
+        lang: Optional[str] = None,
+    ) -> Optional[bytes]:
+        if lang and lang.startswith("zh"):
+            kokoro_voice = "zm_yunxi" if speaker in ("orion", "apollo") else "zf_xiaoxiao"
+        else:
+            kokoro_voice = _KOKORO_VOICE_MAP.get(speaker, "af_heart")
+
+        payload = {
+            "model": "kokoro",
+            "input": text,
+            "voice": kokoro_voice,
+            "response_format": "mp3",
+            "speed": 1.0,
+        }
+        timeout = httpx.Timeout(connect=4.0, read=60.0, write=15.0, pool=5.0)
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                resp = await client.post(self.kokoro_url, json=payload)
+                if resp.status_code == 200 and len(resp.content) > 500:
+                    return resp.content
+                logger.warning("Kokoro TTS returned HTTP %s, falling back", resp.status_code)
+        except Exception as exc:
+            logger.warning("Kokoro TTS unreachable (%s), falling back to Cloudflare/edge-tts", exc)
+        return None
 
     async def _synthesize_edge_fallback(
         self,

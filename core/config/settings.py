@@ -39,7 +39,8 @@ class Settings(BaseSettings):
     # 可选: "openai" | "azure" | "google" | "cloudflare"
     tts_provider: str = "google"  # 默认 TTS 提供商
 
-    # ---- Cloudflare Workers AI TTS 配置 ----
+    # ---- Cloudflare Workers AI TTS & 本地 Kokoro-82M 配置 ----
+    kokoro_tts_url: str = ""
     cloudflare_tts_worker_url: str = ""
     cloudflare_tts_worker_secret: str = ""
     cloudflare_account_id: str = ""
