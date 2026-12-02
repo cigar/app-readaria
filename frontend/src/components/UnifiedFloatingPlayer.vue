@@ -9,44 +9,55 @@
     @click="goToPlayer"
   >
     <div class="player-content">
-      <!-- 标题 -->
+      <!-- 播放/暂停按钮 或 加载图标（左侧固定，扩大点击热区） -->
+      <button
+        type="button"
+        class="play-toggle-btn"
+        :style="{ background: themeColor }"
+        :aria-label="isPaused ? 'Play' : 'Pause'"
+        @click.stop="togglePlay"
+      >
+        <van-loading
+          v-if="isLoading"
+          type="spinner"
+          size="16"
+          color="#fbf7f0"
+        />
+        <svg v-else-if="isPaused" viewBox="0 0 24 24" width="16" height="16" fill="#fbf7f0" style="margin-left: 2px;">
+          <path d="M8 5.14v14l11-7-11-7z" />
+        </svg>
+        <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="#fbf7f0">
+          <rect x="6" y="5" width="4.5" height="14" rx="1.2" />
+          <rect x="13.5" y="5" width="4.5" height="14" rx="1.2" />
+        </svg>
+      </button>
+
+      <!-- 标题（占满中间空间，不再被进度条挤压） -->
       <div class="player-title">
         {{ displayTitle }}
       </div>
-
-      <!-- 播放/暂停按钮 或 加载图标 -->
-      <van-loading
-        v-if="isLoading"
-        type="spinner"
-        size="24"
-        :color="themeColor"
-        @click.stop
-      />
-      <van-icon
-        v-else
-        :name="isPaused ? 'play-circle' : 'pause-circle'"
-        size="32"
-        :color="themeColor"
-        @click.stop="togglePlay"
-      />
-
-      <!-- 进度条 -->
-      <van-progress
-        :percentage="isLoading ? 0 : progressValue"
-        :show-pivot="false"
-        stroke-width="2"
-        :color="themeColor"
-        class="progress-bar"
-      />
     </div>
 
-    <!-- 关闭按钮 -->
-    <van-icon
-      name="close"
-      size="18"
+    <!-- 关闭按钮（扩大触摸热区） -->
+    <button
+      type="button"
       class="close-btn"
+      aria-label="Close player"
       @click.stop="stopPlayer"
-    />
+    >
+      <van-icon name="cross" size="16" />
+    </button>
+
+    <!-- 贴底细进度条：不占用横向空间 -->
+    <div class="bottom-progress-track">
+      <div
+        class="bottom-progress-fill"
+        :style="{
+          width: `${isLoading ? 0 : Math.min(100, Math.max(0, progressValue))}%`,
+          background: themeColor
+        }"
+      ></div>
+    </div>
   </div>
 </template>
 
@@ -170,17 +181,24 @@ const stopPlayer = () => {
   bottom: calc(60px + env(safe-area-inset-bottom, 0px));
   left: 12px;
   right: 12px;
-  height: 60px;
-  background: rgba(255, 252, 248, 0.96);
+  height: 58px;
+  background: rgba(255, 252, 248, 0.92);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--readaria-border);
-  border-radius: 30px;
-  box-shadow: 0 18px 34px rgba(64, 45, 31, 0.14);
+  border-radius: 18px;
+  box-shadow: 0 12px 28px rgba(64, 45, 31, 0.14);
   z-index: 1000;
   display: flex;
   align-items: center;
-  padding: 0 16px;
+  padding: 0 8px 0 10px;
   cursor: pointer;
-  transition: all 0.3s ease;
+  overflow: hidden;
+  transition: transform 0.15s ease, box-shadow 0.2s ease;
+}
+
+.unified-floating-player:active {
+  transform: scale(0.99);
 }
 
 .unified-floating-player.no-tabbar {
@@ -188,44 +206,74 @@ const stopPlayer = () => {
 }
 
 .unified-floating-player.podcast-theme {
-  box-shadow: 0 18px 34px rgba(154, 103, 79, 0.18);
-}
-
-.unified-floating-player:hover {
-  box-shadow: 0 20px 38px rgba(64, 45, 31, 0.18);
+  box-shadow: 0 12px 28px rgba(154, 103, 79, 0.18);
 }
 
 .player-content {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  overflow: hidden;
+  gap: 10px;
+}
+
+.play-toggle-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.12s ease;
+}
+
+.play-toggle-btn:active {
+  transform: scale(0.92);
 }
 
 .player-title {
   flex: 1;
+  min-width: 0;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--readaria-ink);
 }
 
-.progress-bar {
-  width: 60px;
-  flex-shrink: 0;
-}
-
 .close-btn {
-  margin-left: 8px;
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
   color: var(--readaria-muted);
-  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.close-btn:hover {
+.close-btn:active {
+  background: rgba(23, 33, 48, 0.08);
   color: var(--readaria-ink);
+}
+
+.bottom-progress-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(23, 33, 48, 0.08);
+}
+
+.bottom-progress-fill {
+  height: 100%;
+  transition: width 0.25s linear;
 }
 </style>

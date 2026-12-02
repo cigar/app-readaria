@@ -1,91 +1,209 @@
 <template>
   <div class="curated-daily-page">
-    <van-nav-bar title="每日外刊精选" left-arrow @click-left="$router.back()">
+    <!-- 顶部导航栏：融入品牌暖纸色 -->
+    <van-nav-bar
+      title="每日外刊精选"
+      left-arrow
+      fixed
+      placeholder
+      class="editorial-nav"
+      @click-left="$router.back()"
+    >
       <template #right>
-        <van-button size="mini" type="primary" plain :loading="refreshing" @click="handleRefresh">
-          刷新今日
-        </van-button>
+        <button
+          type="button"
+          class="nav-refresh-btn"
+          :disabled="refreshing"
+          aria-label="刷新今日精选"
+          @click="handleRefresh"
+        >
+          <van-loading v-if="refreshing" size="16" color="var(--readaria-navy)" />
+          <svg
+            v-else
+            viewBox="0 0 24 24"
+            width="18"
+            height="18"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <polyline points="23 4 23 10 17 10" />
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+          </svg>
+        </button>
       </template>
     </van-nav-bar>
 
-    <!-- 发音人与播放模式控制栏 -->
-    <div class="control-bar">
-      <div class="control-group">
-        <span class="label">发音人</span>
-        <van-button
-          v-for="voice in voices"
-          :key="voice.id"
-          size="mini"
-          :type="playerStore.selectedVoiceId === voice.id ? 'primary' : 'default'"
-          @click="selectVoice(voice.id)"
-        >
-          {{ voice.name }}
-        </van-button>
-      </div>
-      <div class="control-group">
-        <span class="label">播放模式</span>
-        <van-button size="mini" type="success" plain @click="handleCyclePlayMode">
-          {{ playModeLabel }}
-        </van-button>
-        <van-button
-          size="mini"
-          type="primary"
-          :disabled="currentArticles.length === 0"
-          @click="playAllInTopic"
-        >
-          连播本主题 ({{ currentArticles.length }})
-        </van-button>
-      </div>
-    </div>
-
-    <!-- 5 主题切换 -->
-    <van-tabs v-model:active="activeTopic" sticky>
+    <!-- 5 主题标签栏（主视觉统一暖陶色下划线） -->
+    <van-tabs
+      v-model:active="activeTopic"
+      sticky
+      :offset-top="46"
+      swipeable
+      color="#c75b39"
+      title-active-color="#172130"
+      title-inactive-color="rgba(23, 33, 48, 0.56)"
+      background="var(--readaria-paper)"
+      class="editorial-tabs"
+    >
       <van-tab
         v-for="topic in topics"
         :key="topic.id"
         :name="topic.id"
         :title="topic.name_zh"
       >
-        <div v-if="loading" class="loading-wrap">
-          <van-loading size="24px" vertical>加载今日精选...</van-loading>
-        </div>
+        <van-pull-refresh v-model="pullRefreshing" @refresh="handleRefresh">
+          <!-- 单行紧凑播控条：发音人抽屉 + 播放模式 + 连播本主题 -->
+          <div class="audio-strip">
+            <div class="strip-left">
+              <button type="button" class="chip-btn" @click="showVoiceSheet = true">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" y1="19" x2="12" y2="23" />
+                </svg>
+                <span>{{ activeVoiceName }}</span>
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
 
-        <van-empty
-          v-else-if="currentArticles.length === 0"
-          description="今日暂无精选文章，点击右上角「刷新今日」抓取"
-        />
-
-        <div v-else class="article-list">
-          <div
-            v-for="article in currentArticles"
-            :key="article.id"
-            class="article-card"
-          >
-            <div class="card-header">
-              <span class="rank-badge">#{{ article.rank }}</span>
-              <span class="source-name">{{ article.source || topic.name_en }}</span>
-              <span v-if="article.reading_time" class="read-time">
-                {{ article.reading_time }} min
-              </span>
+              <button type="button" class="chip-btn" @click="handleCyclePlayMode">
+                <span>{{ playModeLabel }}</span>
+              </button>
             </div>
-            <h3 class="article-title" @click="openStudy(article.id)">
-              {{ article.title }}
-            </h3>
-            <p v-if="article.summary" class="article-summary">
-              {{ article.summary }}
-            </p>
-            <div class="card-actions">
-              <van-button size="small" type="primary" icon="play-circle-o" @click="playSingle(article)">
-                {{ playerStore.selectedVoiceId.toUpperCase() }} 朗读
-              </van-button>
-              <van-button size="small" plain type="primary" icon="notes-o" @click="openStudy(article.id)">
-                分级精读 / 生词
-              </van-button>
+
+            <button
+              type="button"
+              class="play-all-btn"
+              :disabled="currentArticles.length === 0"
+              @click="playAllInTopic"
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor">
+                <path d="M8 5.14v14l11-7-11-7z" />
+              </svg>
+              <span>连播 ({{ currentArticles.length }})</span>
+            </button>
+          </div>
+
+          <!-- 骨架屏加载态（替代大片空白） -->
+          <div v-if="loading" class="skeleton-list">
+            <div v-for="i in 3" :key="i" class="skeleton-card">
+              <div class="sk-row">
+                <span class="sk-pill"></span>
+                <span class="sk-meta"></span>
+              </div>
+              <div class="sk-title"></div>
+              <div class="sk-title short"></div>
+              <div class="sk-desc"></div>
+              <div class="sk-actions">
+                <span class="sk-btn"></span>
+                <span class="sk-btn"></span>
+              </div>
             </div>
           </div>
-        </div>
+
+          <!-- 空态 -->
+          <div v-else-if="currentArticles.length === 0" class="empty-wrap">
+            <van-empty description="今日暂无精选文章">
+              <van-button round size="small" type="primary" :loading="refreshing" @click="handleRefresh">
+                刷新今日精选
+              </van-button>
+            </van-empty>
+          </div>
+
+          <!-- 文章卡片列表 -->
+          <div v-else class="article-list">
+            <article
+              v-for="article in currentArticles"
+              :key="article.id"
+              class="article-card"
+              :class="{ 'is-active': isArticleActive(article) }"
+            >
+              <div class="card-header">
+                <span class="rank-badge">#{{ article.rank }}</span>
+                <span class="source-name">{{ article.source || topic.name_en }}</span>
+                <span v-if="article.reading_time" class="read-time">
+                  {{ article.reading_time }} min
+                </span>
+              </div>
+
+              <h3 class="article-title" @click="openStudy(article.id)">
+                {{ article.title }}
+              </h3>
+
+              <p v-if="article.summary" class="article-summary">
+                {{ article.summary }}
+              </p>
+
+              <div class="card-actions">
+                <button
+                  type="button"
+                  class="action-primary"
+                  :class="{ playing: isArticlePlaying(article) }"
+                  @click="handlePlayArticle(article)"
+                >
+                  <svg v-if="isArticlePlaying(article)" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                    <rect x="6" y="5" width="4" height="14" rx="1" />
+                    <rect x="14" y="5" width="4" height="14" rx="1" />
+                  </svg>
+                  <svg v-else viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                    <path d="M8 5.14v14l11-7-11-7z" />
+                  </svg>
+                  <span>
+                    {{ isArticlePlaying(article) ? '暂停朗读' : `${activeVoiceName} 朗读` }}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  class="action-secondary"
+                  @click="openStudy(article.id)"
+                >
+                  分级精读 / 生词
+                </button>
+              </div>
+            </article>
+          </div>
+        </van-pull-refresh>
       </van-tab>
     </van-tabs>
+
+    <!-- 发音人选择底部抽屉 -->
+    <van-popup
+      v-model:show="showVoiceSheet"
+      position="bottom"
+      round
+      safe-area-inset-bottom
+    >
+      <div class="voice-sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3>选择朗读发音人</h3>
+          <van-icon name="cross" size="18" @click="showVoiceSheet = false" />
+        </div>
+        <div class="voice-grid">
+          <button
+            v-for="voice in voices"
+            :key="voice.id"
+            type="button"
+            class="voice-option"
+            :class="{ active: playerStore.selectedVoiceId === voice.id }"
+            @click="selectVoice(voice.id)"
+          >
+            <span class="voice-name">{{ voice.name }}</span>
+            <van-icon
+              v-if="playerStore.selectedVoiceId === voice.id"
+              name="success"
+              size="16"
+              color="var(--readaria-accent)"
+            />
+          </button>
+        </div>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -107,6 +225,8 @@ const playerStore = usePlayerStore()
 
 const loading = ref(false)
 const refreshing = ref(false)
+const pullRefreshing = ref(false)
+const showVoiceSheet = ref(false)
 const activeTopic = ref('tech')
 const topics = ref([
   { id: 'tech', name_zh: '科技', name_en: 'Technology' },
@@ -125,11 +245,26 @@ const voices = ref([
 
 const currentArticles = computed(() => articlesByTopic.value[activeTopic.value] || [])
 
+const activeVoiceName = computed(() => {
+  const found = voices.value.find((v) => v.id === playerStore.selectedVoiceId)
+  return found?.name || (playerStore.selectedVoiceId || 'Jack')
+})
+
 const playModeLabel = computed(() => {
   if (playerStore.playMode === 'single_once') return '只播一篇'
   if (playerStore.playMode === 'single_loop') return '单篇循环'
   return '列表连播'
 })
+
+function isArticleActive(article) {
+  const cur = playerStore.currentArticle
+  if (!cur) return false
+  return (cur.id && cur.id === article.id) || (cur.url && cur.url === article.url)
+}
+
+function isArticlePlaying(article) {
+  return isArticleActive(article) && playerStore.isPlaying && !playerStore.isPaused
+}
 
 async function loadData() {
   loading.value = true
@@ -143,7 +278,7 @@ async function loadData() {
     articlesByTopic.value = data?.articles_by_topic || {}
     const vData = voicesRes?.data || voicesRes
     if (vData?.voices?.length) voices.value = vData.voices
-  } catch (err) {
+  } catch {
     showToast('加载每日精选失败')
   } finally {
     loading.value = false
@@ -160,12 +295,14 @@ async function handleRefresh() {
     showToast('刷新失败，请检查后端网络')
   } finally {
     refreshing.value = false
+    pullRefreshing.value = false
   }
 }
 
 function selectVoice(voiceId) {
   playerStore.setSelectedVoice(voiceId)
-  showToast(`已切换发音人：${voiceId}`)
+  showVoiceSheet.value = false
+  showToast(`已切换发音人：${activeVoiceName.value}`)
 }
 
 async function handleCyclePlayMode() {
@@ -178,7 +315,11 @@ async function handleCyclePlayMode() {
   showToast(`播放模式：${playModeLabel.value}`)
 }
 
-async function playSingle(article) {
+async function handlePlayArticle(article) {
+  if (isArticleActive(article)) {
+    playerStore.togglePlayPause()
+    return
+  }
   try {
     await prepareArticleTTS(article.id, playerStore.selectedVoiceId)
   } catch {
@@ -202,80 +343,330 @@ onMounted(loadData)
 
 <style scoped>
 .curated-daily-page {
-  min-height: 100vh;
-  background: var(--van-background, #f7f8fa);
-  padding-bottom: 88px;
+  min-height: 100dvh;
+  background: var(--readaria-paper);
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
-.control-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 14px;
-  background: #fff;
-  border-bottom: 1px solid #eee;
+
+.editorial-nav :deep(.van-nav-bar) {
+  background: var(--readaria-paper);
 }
-.control-group {
+
+.editorial-nav :deep(.van-nav-bar::after) {
+  border-bottom-color: var(--readaria-border);
+}
+
+.editorial-nav :deep(.van-nav-bar__title) {
+  font-weight: 600;
+  color: var(--readaria-ink);
+}
+
+.nav-refresh-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--readaria-navy);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nav-refresh-btn:active {
+  background: rgba(27, 41, 58, 0.08);
+}
+
+.editorial-tabs :deep(.van-tabs__wrap) {
+  border-bottom: 1px solid var(--readaria-border);
+}
+
+.editorial-tabs :deep(.van-tab) {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.editorial-tabs :deep(.van-tab--active) {
+  font-weight: 600;
+}
+
+/* 紧凑单行播控条 */
+.audio-strip {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 4px;
 }
-.label {
+
+.strip-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chip-btn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-surface);
+  color: var(--readaria-ink);
   font-size: 12px;
-  color: #666;
-  margin-right: 4px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: background 0.15s ease;
 }
-.loading-wrap {
-  padding: 40px 0;
-  text-align: center;
+
+.chip-btn:active {
+  background: var(--readaria-stone);
 }
-.article-list {
-  padding: 12px;
+
+.play-all-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: none;
+  background: var(--readaria-navy);
+  color: var(--readaria-paper);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: opacity 0.15s ease, transform 0.12s ease;
+}
+
+.play-all-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.play-all-btn:disabled {
+  opacity: 0.4;
+}
+
+/* 骨架屏 */
+.skeleton-list {
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.article-card {
-  background: #fff;
-  border-radius: 12px;
-  padding: 14px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+
+.skeleton-card {
+  background: var(--readaria-surface);
+  border: 1px solid var(--readaria-border);
+  border-radius: 18px;
+  padding: 16px;
 }
+
+.sk-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sk-pill,
+.sk-meta,
+.sk-title,
+.sk-desc,
+.sk-btn {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(27, 41, 58, 0.06) 25%, rgba(27, 41, 58, 0.11) 50%, rgba(27, 41, 58, 0.06) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+}
+
+.sk-pill { width: 32px; height: 18px; }
+.sk-meta { width: 92px; height: 14px; }
+.sk-title { width: 100%; height: 18px; margin-bottom: 8px; }
+.sk-title.short { width: 68%; margin-bottom: 12px; }
+.sk-desc { width: 92%; height: 13px; margin-bottom: 14px; }
+.sk-actions { display: flex; gap: 8px; }
+.sk-btn { width: 104px; height: 34px; border-radius: 999px; }
+
+.empty-wrap {
+  padding: 36px 16px;
+}
+
+/* 文章卡片 */
+.article-list {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.article-card {
+  background: var(--readaria-surface);
+  border: 1px solid var(--readaria-border);
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: 0 4px 14px rgba(64, 45, 31, 0.04);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.article-card.is-active {
+  border-color: rgba(199, 91, 57, 0.45);
+  box-shadow: 0 8px 22px rgba(199, 91, 57, 0.1);
+}
+
 .card-header {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #888;
-  margin-bottom: 6px;
+  color: var(--readaria-muted);
+  margin-bottom: 8px;
 }
+
 .rank-badge {
-  background: #e8f3ff;
-  color: #1989fa;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 6px;
+  background: var(--readaria-accent-soft);
+  color: var(--readaria-accent);
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
 }
+
+.source-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .read-time {
   margin-left: auto;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
+
 .article-title {
-  margin: 0 0 6px;
-  font-size: 16px;
-  line-height: 1.4;
-  color: #1a1a1a;
+  margin: 0 0 8px;
+  font-family: var(--readaria-serif);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: var(--readaria-ink);
 }
+
 .article-summary {
-  margin: 0 0 10px;
+  margin: 0 0 14px;
   font-size: 13px;
-  color: #666;
+  line-height: 1.55;
+  color: var(--readaria-muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
 .card-actions {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+}
+
+.action-primary,
+.action-secondary {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.action-primary {
+  border: none;
+  background: var(--readaria-navy);
+  color: var(--readaria-paper);
+}
+
+.action-primary.playing {
+  background: var(--readaria-accent);
+}
+
+.action-secondary {
+  border: 1px solid var(--readaria-border);
+  background: transparent;
+  color: var(--readaria-navy);
+}
+
+.action-primary:active,
+.action-secondary:active {
+  transform: scale(0.96);
+}
+
+/* 发音人底部抽屉 */
+.voice-sheet {
+  padding: 10px 20px 24px;
+  background: var(--readaria-surface);
+}
+
+.sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(23, 33, 48, 0.16);
+  margin: 0 auto 12px;
+}
+
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.sheet-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--readaria-ink);
+}
+
+.voice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.voice-option {
+  height: 48px;
+  padding: 0 16px;
+  border-radius: 14px;
+  border: 1px solid var(--readaria-border);
+  background: #fff;
+  color: var(--readaria-ink);
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.voice-option.active {
+  border-color: var(--readaria-accent);
+  background: rgba(199, 91, 57, 0.08);
+  color: var(--readaria-ink);
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 </style>

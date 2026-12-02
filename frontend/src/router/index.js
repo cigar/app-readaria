@@ -230,7 +230,7 @@ const router = createRouter({
       path: '/curated',
       name: 'curated-daily',
       component: () => import('@/views/CuratedDailyView.vue'),
-      meta: { title: '每日外刊精选', requiresAuth: true }
+      meta: { title: '每日外刊精选', requiresAuth: true, hideTabbar: true }
     },
     {
       path: '/learning',

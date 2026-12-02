@@ -1,184 +1,277 @@
 <template>
   <div class="tts-player-page">
-    <!-- 顶部导航栏 -->
-    <van-nav-bar
-      :title="$t('player.nowPlaying')"
-      left-arrow
-      @click-left="goBack"
-    />
+    <!-- 顶部透明导航栏（融入纸张底色 + 安全区） -->
+    <header class="player-topbar">
+      <button
+        type="button"
+        class="topbar-btn"
+        :aria-label="$t('common.back') || 'Back'"
+        @click="goBack"
+      >
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </button>
 
-    <!-- 文章封面区 -->
-    <div class="cover-section">
-      <!-- 加载中骨架屏 -->
-      <div v-if="playerStore.isLoadingAudio" class="loading-cover">
-        <van-loading type="spinner" size="48" color="#c75b39" />
-        <p class="loading-text">{{ $t('tts.generating') }}</p>
+      <div class="topbar-meta">
+        <span class="topbar-label">{{ $t('player.nowPlaying') }}</span>
+        <span class="topbar-source">{{ getSourceName(currentArticle?.source) }}</span>
       </div>
-      <!-- 正常封面 -->
-      <template v-else>
-        <img v-if="currentArticle?.cover" :src="currentArticle.cover" :alt="$t('common.cover')" />
-        <div v-else class="placeholder-cover">
-          <div class="wave-shell">
-            <div class="wave-ring"></div>
-            <div class="wave-bars">
-              <span></span><span></span><span></span><span></span><span></span>
+
+      <button
+        type="button"
+        class="topbar-btn"
+        :disabled="!canOpenArticle"
+        :aria-label="$t('player.openArticle')"
+        @click="openArticle"
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+        </svg>
+      </button>
+    </header>
+
+    <!-- 主体内容区：单屏自适应布局，无需滚动 -->
+    <main class="player-body">
+      <!-- 封面 / 声波 / 加载态 -->
+      <div class="cover-section">
+        <div v-if="playerStore.isLoadingAudio" class="cover-card loading-cover">
+          <van-loading type="spinner" size="40" color="#c75b39" />
+          <p class="loading-text">{{ $t('tts.generating') }}</p>
+        </div>
+        <template v-else>
+          <img
+            v-if="currentArticle?.cover"
+            :src="currentArticle.cover"
+            :alt="$t('common.cover')"
+            class="cover-card cover-img"
+            :class="{ 'is-playing': isActivelyPlaying }"
+          />
+          <div v-else class="cover-card placeholder-cover" :class="{ 'is-playing': isActivelyPlaying }">
+            <div class="wave-shell">
+              <div class="wave-ring"></div>
+              <div class="wave-bars">
+                <span></span><span></span><span></span><span></span><span></span>
+              </div>
             </div>
           </div>
+        </template>
+      </div>
+
+      <!-- 标题与来源 -->
+      <div class="article-info">
+        <h1 class="title">{{ currentArticle?.title || $t('tts.noTitle') }}</h1>
+        <p class="source">{{ getSourceName(currentArticle?.source) }}</p>
+      </div>
+
+      <!-- 进度条（扩大移动端触摸热区 + 等宽数字防抖动） -->
+      <div class="progress-section">
+        <div class="slider-touch-wrap">
+          <van-slider
+            v-model="progressValue"
+            @change="onSeek"
+            :min="0"
+            :max="100"
+            bar-height="4px"
+            button-size="18px"
+            active-color="#c75b39"
+            inactive-color="rgba(23, 33, 48, 0.12)"
+          />
         </div>
-      </template>
-    </div>
-
-    <!-- 文章信息 -->
-    <div class="article-info">
-      <h2 class="title">{{ currentArticle?.title || $t('tts.noTitle') }}</h2>
-      <p class="source">{{ getSourceName(currentArticle?.source) }}</p>
-      <div class="source-actions">
-        <van-button
-          round
-          plain
-          size="small"
-          class="source-action"
-          :disabled="!canOpenArticle"
-          @click="openArticle"
-        >
-          {{ $t('player.openArticle') }}
-        </van-button>
-        <van-button round plain size="small" class="source-action" @click="showPlaylist = true">
-          {{ $t('player.playlist') }}
-        </van-button>
-      </div>
-    </div>
-
-    <!-- 进度条 -->
-    <div class="progress-section">
-      <van-slider
-        v-model="progressValue"
-        @change="onSeek"
-        :min="0"
-        :max="100"
-        active-color="#c75b39"
-      />
-      <div class="time-info">
-        <span>{{ formatTime(playerStore.currentTime) }}</span>
-        <span>{{ formatTime(playerStore.totalTime) }}</span>
-      </div>
-    </div>
-
-    <!-- 主控制按钮 -->
-    <div class="main-controls">
-      <van-button
-        round
-        icon="replay-5"
-        size="large"
-        :disabled="playerStore.isLoadingAudio"
-        @click="skipBackward"
-      >
-        -15s
-      </van-button>
-
-      <van-button
-        round
-        :icon="playerStore.isLoadingAudio ? '' : (playerStore.isPaused ? 'play-circle' : 'pause-circle')"
-        :loading="playerStore.isLoadingAudio"
-        size="large"
-        type="primary"
-        class="play-btn"
-        :disabled="playerStore.isLoadingAudio"
-        @click="togglePlay"
-      />
-
-      <van-button
-        round
-        icon="play-forward-5"
-        size="large"
-        :disabled="playerStore.isLoadingAudio"
-        @click="skipForward"
-      >
-        +15s
-      </van-button>
-    </div>
-
-    <!-- 底部控制栏 -->
-    <div class="bottom-controls">
-      <!-- 播放速度 -->
-      <div class="speed-control">
-        <span class="label">{{ $t('tts.speed') }}</span>
-        <van-button
-          v-for="rate in [0.75, 1.0, 1.25, 1.5, 2.0]"
-          :key="rate"
-          size="mini"
-          :type="playerStore.playbackRate === rate ? 'primary' : 'default'"
-          @click="setSpeed(rate)"
-        >
-          {{ rate }}x
-        </van-button>
+        <div class="time-info">
+          <span>{{ formatTime(playerStore.currentTime) }}</span>
+          <span>{{ formatTime(playerStore.totalTime) }}</span>
+        </div>
       </div>
 
-      <div class="player-bridge">
-        {{ $t('player.bridgeText') }}
-      </div>
-
-      <!-- 上一篇/下一篇 -->
-      <div class="navigation">
-        <van-button
-          icon="arrow-left"
+      <!-- 拇指区核心播控：上一篇 / -15s / 播放暂停 / +15s / 下一篇 -->
+      <div class="main-controls">
+        <button
+          type="button"
+          class="transport-btn secondary"
           :disabled="playerStore.currentIndex === 0"
+          :aria-label="$t('player.previous')"
           @click="playPrevious"
         >
-          {{ $t('player.previous') }}
-        </van-button>
-        <van-button
-          icon="arrow"
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+            <path d="M6 5h2v14H6V5zm3.5 7 8.5 6V6l-8.5 6z" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          class="transport-btn skip-btn"
+          :disabled="playerStore.isLoadingAudio"
+          aria-label="-15s"
+          @click="skipBackward"
+        >
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+          <span class="skip-num">15</span>
+        </button>
+
+        <button
+          type="button"
+          class="play-btn"
+          :class="{ 'is-loading': playerStore.isLoadingAudio }"
+          :disabled="playerStore.isLoadingAudio"
+          :aria-label="playerStore.isPaused ? 'Play' : 'Pause'"
+          @click="togglePlay"
+        >
+          <van-loading v-if="playerStore.isLoadingAudio" type="spinner" size="28" color="#fbf7f0" />
+          <svg v-else-if="playerStore.isPaused" viewBox="0 0 24 24" width="30" height="30" fill="currentColor" class="play-icon-offset">
+            <path d="M8 5.14v14l11-7-11-7z" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
+            <rect x="6" y="5" width="4.5" height="14" rx="1.5" />
+            <rect x="13.5" y="5" width="4.5" height="14" rx="1.5" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          class="transport-btn skip-btn"
+          :disabled="playerStore.isLoadingAudio"
+          aria-label="+15s"
+          @click="skipForward"
+        >
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+            <path d="M21 3v5h-5" />
+          </svg>
+          <span class="skip-num">15</span>
+        </button>
+
+        <button
+          type="button"
+          class="transport-btn secondary"
           :disabled="playerStore.currentIndex >= playerStore.playlist.length - 1"
+          :aria-label="$t('player.next')"
           @click="playNext"
         >
-          {{ $t('player.next') }}
-        </van-button>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+            <path d="M16 5h2v14h-2V5zM6 18l8.5-6L6 6v12z" />
+          </svg>
+        </button>
       </div>
+    </main>
 
-      <!-- 播放列表 -->
-      <van-button
-        icon="bars"
-        block
-        @click="showPlaylist = true"
+    <!-- 底部工具栏：倍速 / 播放模式 / 原文阅读 / 播放列表 -->
+    <footer class="utility-dock">
+      <button type="button" class="dock-item" @click="showSpeedSheet = true">
+        <span class="dock-badge">{{ formatRate(playerStore.playbackRate) }}</span>
+        <span class="dock-label">{{ $t('tts.speed') }}</span>
+      </button>
+
+      <button type="button" class="dock-item" @click="cycleMode">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="17 1 21 5 17 9" />
+          <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+          <polyline points="7 23 3 19 7 15" />
+          <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+        </svg>
+        <span class="dock-label">{{ playModeLabel }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="dock-item"
+        :disabled="!canOpenArticle"
+        @click="openArticle"
       >
-        {{ $t('player.playlist') }} ({{ playerStore.playlist.length }})
-      </van-button>
-    </div>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+          <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+        </svg>
+        <span class="dock-label">{{ $t('player.openArticle') }}</span>
+      </button>
+
+      <button type="button" class="dock-item" @click="showPlaylist = true">
+        <div class="dock-icon-wrap">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6" />
+            <line x1="8" y1="12" x2="21" y2="12" />
+            <line x1="8" y1="18" x2="21" y2="18" />
+            <line x1="3" y1="6" x2="3.01" y2="6" />
+            <line x1="3" y1="12" x2="3.01" y2="12" />
+            <line x1="3" y1="18" x2="3.01" y2="18" />
+          </svg>
+          <span v-if="playerStore.playlist.length > 0" class="dock-count">
+            {{ playerStore.playlist.length }}
+          </span>
+        </div>
+        <span class="dock-label">{{ $t('player.playlist') }}</span>
+      </button>
+    </footer>
+
+    <!-- 倍速选择底部抽屉 -->
+    <van-popup
+      v-model:show="showSpeedSheet"
+      position="bottom"
+      round
+      safe-area-inset-bottom
+    >
+      <div class="sheet-wrap">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3>{{ $t('tts.speed') }}</h3>
+          <van-icon name="cross" size="18" @click="showSpeedSheet = false" />
+        </div>
+        <div class="speed-grid">
+          <button
+            v-for="rate in speedOptions"
+            :key="rate"
+            type="button"
+            class="speed-pill"
+            :class="{ active: playerStore.playbackRate === rate }"
+            @click="selectSpeed(rate)"
+          >
+            {{ rate }}x
+          </button>
+        </div>
+      </div>
+    </van-popup>
 
     <!-- 播放列表抽屉 -->
     <van-popup
       v-model:show="showPlaylist"
       position="bottom"
-      :style="{ height: '60%' }"
+      :style="{ height: '65%' }"
       round
+      safe-area-inset-bottom
     >
-      <div class="playlist-header">
-        <h3>{{ $t('player.playlist') }} ({{ playerStore.playlist.length }})</h3>
-        <van-icon name="cross" @click="showPlaylist = false" />
-      </div>
-      <van-list class="playlist-content">
-        <div
-          v-for="(item, index) in playerStore.playlist"
-          :key="item.url"
-          class="playlist-item"
-          :class="{ active: index === playerStore.currentIndex }"
-          @click="playAtIndex(index)"
-        >
-          <div class="item-info">
-            <span class="item-title">{{ item.title }}</span>
-            <span class="item-source">{{ getSourceName(item.source) }}</span>
-          </div>
-          <span v-if="index === playerStore.currentIndex" class="item-progress">
-            {{ Math.floor(playerStore.progress) }}%
-          </span>
-          <van-icon
-            v-if="index === playerStore.currentIndex"
-            name="volume-o"
-            color="var(--readaria-accent)"
-          />
+      <div class="playlist-sheet">
+        <div class="sheet-handle"></div>
+        <div class="playlist-header">
+          <h3>{{ $t('player.playlist') }} ({{ playerStore.playlist.length }})</h3>
+          <van-icon name="cross" size="18" @click="showPlaylist = false" />
         </div>
-      </van-list>
+        <div class="playlist-content">
+          <div
+            v-for="(item, index) in playerStore.playlist"
+            :key="item.url || item.id || index"
+            class="playlist-item"
+            :class="{ active: index === playerStore.currentIndex }"
+            @click="playAtIndex(index)"
+          >
+            <div class="item-info">
+              <span class="item-title">{{ item.title }}</span>
+              <span class="item-source">{{ getSourceName(item.source) }}</span>
+            </div>
+            <span v-if="index === playerStore.currentIndex" class="item-progress">
+              {{ Math.floor(playerStore.progress) }}%
+            </span>
+            <van-icon
+              v-if="index === playerStore.currentIndex"
+              name="volume-o"
+              color="var(--readaria-accent)"
+            />
+          </div>
+        </div>
+      </div>
     </van-popup>
   </div>
 </template>
@@ -187,6 +280,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { showToast } from 'vant'
 import { useArticleStore } from '@/stores/articleStore'
 import { usePlayerStore } from '@/stores/playerStore'
 import { useFeedStore } from '@/stores/feedStore'
@@ -197,6 +291,10 @@ const articleStore = useArticleStore()
 const playerStore = usePlayerStore()
 const feedStore = useFeedStore()
 const { t } = useI18n()
+
+const speedOptions = [0.75, 1.0, 1.25, 1.5, 2.0]
+const showPlaylist = ref(false)
+const showSpeedSheet = ref(false)
 
 // 确保订阅列表已加载，用于 source 名称映射
 onMounted(async () => {
@@ -215,99 +313,75 @@ const getSourceName = (sourceUrl) => {
   return resolveSourceName(feedStore.feeds, sourceUrl) || t('common.unknownSource')
 }
 
-// 播放列表抽屉显示状态
-const showPlaylist = ref(false)
-
-// 当前文章
 const currentArticle = computed(() => playerStore.currentArticle)
 const canOpenArticle = computed(() => !!currentArticle.value?.url)
+const isActivelyPlaying = computed(
+  () => playerStore.isPlaying && !playerStore.isPaused && !playerStore.isLoadingAudio
+)
+
+const playModeLabel = computed(() => {
+  if (playerStore.playMode === 'single_once') return '只播一篇'
+  if (playerStore.playMode === 'single_loop') return '单篇循环'
+  return '列表连播'
+})
+
+const formatRate = (rate) => `${Number(rate) || 1}x`
 
 // 进度条值 (0-100)
 const progressValue = computed({
   get: () => playerStore.progress,
   set: (val) => {
-    // ✅ 关键修复：如果总时长无效（Infinity、NaN等），禁止拖动
     if (!Number.isFinite(playerStore.totalTime) || playerStore.totalTime <= 0) {
-      console.warn('[TtsPlayer] 总时长无效，禁止拖动进度条')
       return
     }
-
-    // 拖动进度条时,将百分比转换为时间
     const targetTime = (val / 100) * playerStore.totalTime
     playerStore.seekTo(targetTime)
   }
 })
 
-/**
- * 格式化时间
- * @param {number} seconds - 秒数
- * @returns {string} 格式化的时间 (mm:ss)
- */
 const formatTime = (seconds) => {
-  // ✅ 关键修复：处理无效值（NaN、Infinity、负数等）
   if (!seconds || isNaN(seconds) || !Number.isFinite(seconds) || seconds < 0) {
     return '--:--'
   }
-
   const mins = Math.floor(seconds / 60)
   const secs = Math.floor(seconds % 60)
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
 }
 
-/**
- * 返回上一页
- */
 const goBack = () => {
   router.back()
 }
 
-/**
- * 切换播放/暂停
- */
 const togglePlay = () => {
   playerStore.togglePlayPause()
 }
 
-/**
- * 快进 15 秒
- */
 const skipForward = () => {
   playerStore.skipForward(15)
 }
 
-/**
- * 快退 15 秒
- */
 const skipBackward = () => {
   playerStore.skipBackward(15)
 }
 
-/**
- * 设置播放速度
- * @param {number} rate - 播放速度
- */
-const setSpeed = (rate) => {
+const selectSpeed = (rate) => {
   playerStore.setPlaybackRate(rate)
+  showSpeedSheet.value = false
 }
 
-/**
- * 播放下一篇
- */
+const cycleMode = () => {
+  playerStore.cyclePlayMode()
+  showToast(playModeLabel.value)
+}
+
 const playNext = () => {
   playerStore.playNext()
 }
 
-/**
- * 播放上一篇
- */
 const playPrevious = () => {
   playerStore.playPrevious()
 }
 
-/**
- * 跳转到播放列表指定位置
- * @param {number} index - 目标索引
- */
 const playAtIndex = (index) => {
   playerStore.playAtIndex(index)
   showPlaylist.value = false
@@ -331,7 +405,6 @@ const openArticle = () => {
     sessionStorage.setItem(articleKey, JSON.stringify(article))
   } catch (_) {}
 
-  // 如果正在播放，保存标记以便文章页恢复（Android 导航可能自动暂停音频）
   if (playerStore.isPlaying && !playerStore.isPaused) {
     sessionStorage.setItem('tts_navigate_keep_playing', 'true')
   }
@@ -342,11 +415,8 @@ const openArticle = () => {
   })
 }
 
-/**
- * 进度条拖动事件
- * @param {number} value - 进度值 (0-100)
- */
 const onSeek = (value) => {
+  if (!Number.isFinite(playerStore.totalTime) || playerStore.totalTime <= 0) return
   const targetTime = (value / 100) * playerStore.totalTime
   playerStore.seekTo(targetTime)
 }
@@ -354,33 +424,115 @@ const onSeek = (value) => {
 
 <style scoped>
 .tts-player-page {
-  min-height: 100vh;
-  background: linear-gradient(180deg, var(--readaria-paper) 0%, #f2eadf 100%);
-  padding-bottom: 20px;
+  min-height: 100dvh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, var(--readaria-paper) 0%, #f3ebdf 100%);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  overflow: hidden;
+  user-select: none;
+}
+
+/* 顶部透明导航栏 */
+.player-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  min-height: 52px;
+  flex-shrink: 0;
+}
+
+.topbar-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--readaria-navy);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.topbar-btn:active:not(:disabled) {
+  background: rgba(27, 41, 58, 0.08);
+  transform: scale(0.94);
+}
+
+.topbar-btn:disabled {
+  opacity: 0.32;
+}
+
+.topbar-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 0 8px;
+}
+
+.topbar-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--readaria-muted);
+}
+
+.topbar-source {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--readaria-ink);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 主体区：自适应垂直分布，确保单屏无滚动 */
+.player-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  padding: 4px 24px 12px;
 }
 
 .cover-section {
-  width: 100%;
-  height: 280px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
 }
 
-.cover-section img {
-  max-width: 240px;
-  max-height: 240px;
-  border-radius: 28px;
-  box-shadow: 0 18px 36px rgba(64, 45, 31, 0.14);
+.cover-card {
+  width: clamp(148px, 24dvh, 224px);
+  height: clamp(148px, 24dvh, 224px);
+  border-radius: 26px;
+  transition: transform 0.35s ease, box-shadow 0.35s ease;
+}
+
+.cover-img {
   object-fit: cover;
+  box-shadow: 0 16px 34px rgba(64, 45, 31, 0.14);
+}
+
+.cover-img.is-playing,
+.placeholder-cover.is-playing {
+  transform: scale(1.02);
+  box-shadow: 0 22px 42px rgba(64, 45, 31, 0.18);
 }
 
 .placeholder-cover {
-  width: 240px;
-  height: 240px;
-  background: radial-gradient(circle at center, rgba(27, 41, 58, 0.12), rgba(27, 41, 58, 0.02));
-  border-radius: 28px;
+  background: radial-gradient(circle at center, rgba(27, 41, 58, 0.1), rgba(27, 41, 58, 0.02));
+  border: 1px solid rgba(27, 41, 58, 0.06);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -388,8 +540,8 @@ const onSeek = (value) => {
 
 .wave-shell {
   position: relative;
-  width: 160px;
-  height: 160px;
+  width: 68%;
+  height: 68%;
   display: grid;
   place-items: center;
 }
@@ -398,153 +550,270 @@ const onSeek = (value) => {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  border: 14px solid rgba(27, 41, 58, 0.92);
-  box-shadow: 0 0 0 16px rgba(199, 91, 57, 0.12);
+  border: 11px solid rgba(27, 41, 58, 0.9);
+  box-shadow: 0 0 0 14px rgba(199, 91, 57, 0.1);
 }
 
 .wave-bars {
   position: absolute;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
 
 .wave-bars span {
-  width: 8px;
+  width: 7px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #c75b39, rgba(199, 91, 57, 0.26));
+  background: linear-gradient(180deg, #c75b39, rgba(199, 91, 57, 0.28));
   animation: pulseBar 1.8s ease-in-out infinite;
+  animation-play-state: paused;
 }
 
-.wave-bars span:nth-child(1) { height: 16px; }
-.wave-bars span:nth-child(2) { height: 30px; animation-delay: .12s; }
-.wave-bars span:nth-child(3) { height: 22px; animation-delay: .24s; }
-.wave-bars span:nth-child(4) { height: 34px; animation-delay: .36s; }
-.wave-bars span:nth-child(5) { height: 18px; animation-delay: .48s; }
+.placeholder-cover.is-playing .wave-bars span {
+  animation-play-state: running;
+}
+
+.wave-bars span:nth-child(1) { height: 14px; }
+.wave-bars span:nth-child(2) { height: 26px; animation-delay: 0.12s; }
+.wave-bars span:nth-child(3) { height: 20px; animation-delay: 0.24s; }
+.wave-bars span:nth-child(4) { height: 30px; animation-delay: 0.36s; }
+.wave-bars span:nth-child(5) { height: 16px; animation-delay: 0.48s; }
 
 .loading-cover {
-  width: 240px;
-  height: 240px;
-  background: rgba(255, 252, 248, 0.88);
-  border-radius: 28px;
+  background: rgba(255, 252, 248, 0.9);
+  border: 1px solid var(--readaria-border);
+  box-shadow: 0 14px 30px rgba(64, 45, 31, 0.08);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
+  gap: 14px;
 }
 
 .loading-text {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--readaria-muted);
   margin: 0;
 }
 
+/* 标题区 */
 .article-info {
   text-align: center;
-  padding: 20px;
+  padding: 0 4px;
 }
 
 .title {
   font-family: var(--readaria-serif);
-  font-size: 28px;
-  font-weight: 600;
-  margin-bottom: 8px;
+  font-size: clamp(20px, 5.4vw, 25px);
+  font-weight: 700;
   color: var(--readaria-ink);
-  line-height: 1.1;
+  line-height: 1.24;
+  margin: 0 0 6px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .source {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--readaria-muted);
+  margin: 0;
 }
 
-.source-actions {
-  display: flex;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 14px;
-  flex-wrap: wrap;
-}
-
-.source-action {
-  background: rgba(255, 252, 248, 0.76) !important;
-  border-color: var(--readaria-border) !important;
-  color: var(--readaria-navy) !important;
-}
-
+/* 进度条 */
 .progress-section {
-  padding: 0 24px;
-  margin: 20px 0;
+  width: 100%;
+}
+
+.slider-touch-wrap {
+  padding: 14px 2px 10px;
 }
 
 .time-info {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--readaria-muted);
-  margin-top: 8px;
 }
 
+/* 核心播控行：固定尺寸防挤压 */
 .main-controls {
   display: flex;
-  justify-content: center;
   align-items: center;
-  gap: 20px;
-  padding: 20px;
+  justify-content: space-between;
+  max-width: 340px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 4px 0;
+}
+
+.transport-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--readaria-navy);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  position: relative;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.transport-btn:active:not(:disabled) {
+  background: rgba(27, 41, 58, 0.08);
+  transform: scale(0.92);
+}
+
+.transport-btn:disabled {
+  opacity: 0.28;
+}
+
+.skip-btn {
+  width: 52px;
+  height: 52px;
+}
+
+.skip-num {
+  position: absolute;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  top: 53%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--readaria-navy);
+  font-variant-numeric: tabular-nums;
 }
 
 .play-btn {
-  width: 70px;
-  height: 70px;
-  font-size: 40px;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: none;
+  background: var(--readaria-navy);
+  color: var(--readaria-paper);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 12px 26px rgba(27, 41, 58, 0.28);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, opacity 0.15s ease;
 }
 
-.bottom-controls {
-  padding: 20px;
+.play-btn:active:not(:disabled) {
+  transform: scale(0.94);
+  box-shadow: 0 6px 14px rgba(27, 41, 58, 0.22);
+}
+
+.play-btn.is-loading {
+  opacity: 0.85;
+}
+
+.play-icon-offset {
+  margin-left: 3px;
+}
+
+/* 底部工具栏 */
+.utility-dock {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid rgba(23, 33, 48, 0.08);
+  background: rgba(255, 250, 243, 0.65);
+  backdrop-filter: blur(12px);
+  flex-shrink: 0;
+}
+
+.dock-item {
+  min-height: 48px;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--readaria-navy);
   display: flex;
   flex-direction: column;
-  gap: 16px;
-}
-
-.speed-control {
-  display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 4px;
+  transition: background 0.15s ease;
 }
 
-.speed-control .label {
-  font-size: 14px;
+.dock-item:active:not(:disabled) {
+  background: rgba(27, 41, 58, 0.07);
+}
+
+.dock-item:disabled {
+  opacity: 0.35;
+}
+
+.dock-badge {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--readaria-accent);
+}
+
+.dock-label {
+  font-size: 11px;
   color: var(--readaria-muted);
-  margin-right: 4px;
+  white-space: nowrap;
 }
 
-.player-bridge {
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: rgba(199, 91, 57, 0.08);
-  color: var(--readaria-muted);
-  line-height: 1.5;
+.dock-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
 }
 
-.navigation {
-  display: flex;
-  gap: 12px;
+.dock-count {
+  position: absolute;
+  top: -5px;
+  right: -12px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--readaria-accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
 }
 
-.navigation .van-button {
-  flex: 1;
+/* 底部抽屉通用样式 */
+.sheet-wrap {
+  padding: 10px 20px 24px;
+  background: var(--readaria-surface);
 }
 
+.sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(23, 33, 48, 0.16);
+  margin: 0 auto 12px;
+}
+
+.sheet-header,
 .playlist-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 16px;
-  border-bottom: 1px solid var(--readaria-border);
+  padding: 4px 0 14px;
 }
 
+.sheet-header h3,
 .playlist-header h3 {
   font-size: 16px;
   font-weight: 600;
@@ -552,22 +821,57 @@ const onSeek = (value) => {
   margin: 0;
 }
 
+.speed-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.speed-pill {
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--readaria-border);
+  background: #fff;
+  color: var(--readaria-ink);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: all 0.15s ease;
+}
+
+.speed-pill.active {
+  background: var(--readaria-navy);
+  border-color: var(--readaria-navy);
+  color: var(--readaria-paper);
+}
+
+.playlist-sheet {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 16px 0;
+  background: var(--readaria-surface);
+}
+
+.playlist-header {
+  border-bottom: 1px solid var(--readaria-border);
+  flex-shrink: 0;
+}
+
 .playlist-content {
-  max-height: calc(60vh - 60px);
+  flex: 1;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .playlist-item {
   display: flex;
   align-items: center;
-  padding: 12px 16px;
+  padding: 13px 8px;
   border-bottom: 1px solid var(--readaria-border);
   cursor: pointer;
-  transition: background 0.2s;
-}
-
-.playlist-item:hover {
-  background: var(--readaria-stone);
+  border-radius: 10px;
+  transition: background 0.15s ease;
 }
 
 .playlist-item.active {
@@ -580,10 +884,12 @@ const onSeek = (value) => {
   flex-direction: column;
   gap: 4px;
   overflow: hidden;
+  padding-right: 10px;
 }
 
 .item-title {
   font-size: 14px;
+  font-weight: 500;
   color: var(--readaria-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -597,6 +903,7 @@ const onSeek = (value) => {
 
 .item-progress {
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--readaria-accent);
   margin-right: 8px;
   flex-shrink: 0;
