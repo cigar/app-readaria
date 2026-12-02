@@ -90,9 +90,75 @@ a {
   background-color: transparent;
 }
 
-/* 禁用双击缩放 */
-* {
-  touch-action: pan-y;
+/* 禁用双击缩放（使用 manipulation，不阻断横向滑动与进度条拖动） */
+button,
+a,
+input,
+textarea,
+select,
+[role="button"],
+.van-button,
+.van-tab,
+.van-tabbar-item,
+.van-cell--clickable,
+.van-nav-bar__left,
+.van-nav-bar__right {
+  touch-action: manipulation;
+}
+
+.van-slider {
+  touch-action: none;
+}
+
+/* 移动端全局触控热区与品牌视觉统一 */
+.van-nav-bar {
+  background: var(--readaria-paper);
+}
+
+.van-nav-bar__title {
+  color: var(--readaria-ink);
+  font-weight: 600;
+}
+
+.van-nav-bar__left,
+.van-nav-bar__right {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.van-tabs__line {
+  background: var(--readaria-accent) !important;
+}
+
+.van-tabbar {
+  background: rgba(255, 250, 243, 0.95) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-top: 1px solid var(--readaria-border);
+}
+
+.van-tabbar-item {
+  min-height: 50px;
+}
+
+.van-button--small {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.van-button--mini {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.van-cell--clickable {
+  min-height: 48px;
+  align-items: center;
 }
 
 /* 优化移动端长按选择 */

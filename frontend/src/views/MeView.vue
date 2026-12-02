@@ -585,11 +585,12 @@ const handleImportOpml = async (event) => {
 <style scoped>
 .me-view {
   min-height: 100vh;
+  min-height: 100dvh;
   background:
     radial-gradient(circle at top, rgba(199, 91, 57, 0.1), transparent 30%),
     linear-gradient(180deg, var(--readaria-paper) 0%, var(--readaria-stone) 100%);
   padding-top: 12px;
-  padding-bottom: calc(50px + env(safe-area-inset-bottom, 0px) + 20px);
+  padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
 }
 
 .user-card {

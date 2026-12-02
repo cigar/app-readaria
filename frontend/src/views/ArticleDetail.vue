@@ -4,23 +4,22 @@
     <van-nav-bar
       :title="$t('articles.title')"
       left-arrow
+      fixed
+      placeholder
       @click-left="goBack"
     >
       <template #right>
-        <!-- TTS 播放按钮 -->
-        <van-icon
-          name="play-circle-o"
-          size="20"
-          style="margin-right: 12px;"
-          @click="playCurrentArticle"
-        />
-        <van-icon
-          :name="isSaved ? 'star' : 'star-o'"
-          size="20"
-          style="margin-right: 12px;"
-          @click="toggleSave"
-        />
-        <van-icon name="share-o" size="20" @click="shareArticle" />
+        <div class="nav-actions">
+          <button type="button" class="nav-action-btn" aria-label="Play" @click="playCurrentArticle">
+            <van-icon name="play-circle-o" size="21" />
+          </button>
+          <button type="button" class="nav-action-btn" aria-label="Save" @click="toggleSave">
+            <van-icon :name="isSaved ? 'star' : 'star-o'" size="21" :color="isSaved ? 'var(--readaria-accent)' : undefined" />
+          </button>
+          <button type="button" class="nav-action-btn" aria-label="Share" @click="shareArticle">
+            <van-icon name="share-o" size="21" />
+          </button>
+        </div>
       </template>
     </van-nav-bar>
 
@@ -808,9 +807,32 @@ export default {
 <style scoped>
 .article-detail {
   min-height: 100vh;
+  min-height: 100dvh;
   background: linear-gradient(180deg, var(--readaria-paper) 0%, #f2eadf 100%);
-  padding-bottom: 92px;
+  padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px));
   color: var(--readaria-ink);
+}
+
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.nav-action-btn {
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--readaria-navy);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nav-action-btn:active {
+  background: rgba(23, 33, 48, 0.08);
 }
 
 /* 进入/离开淡入动画，尽量短以降低感知 */
@@ -836,9 +858,9 @@ export default {
 
 .article-title {
   font-family: var(--readaria-serif);
-  font-size: 30px;
+  font-size: clamp(22px, 6.2vw, 28px);
   font-weight: 600;
-  line-height: 1.08;
+  line-height: 1.24;
   margin: 0 0 12px 0;
   color: var(--readaria-ink);
 }
@@ -870,7 +892,8 @@ export default {
 
 .article-primary-actions .van-button {
   flex: 1;
-  min-width: 150px;
+  min-width: 140px;
+  min-height: 44px;
 }
 
 .article-body {
@@ -1022,8 +1045,10 @@ export default {
   right: 0;
   display: flex;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
   background: rgba(255, 252, 248, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid var(--readaria-border);
   box-shadow: 0 -8px 24px rgba(64, 45, 31, 0.08);
   z-index: 1000;
@@ -1031,5 +1056,6 @@ export default {
 
 .action-bar .van-button {
   flex: 1;
+  min-height: 44px;
 }
 </style>

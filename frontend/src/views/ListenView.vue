@@ -365,8 +365,9 @@ const onRefresh = async () => {
 <style scoped>
 .listen-view {
   min-height: 100vh;
+  min-height: 100dvh;
   background: linear-gradient(180deg, var(--readaria-paper) 0%, #f2eadf 100%);
-  padding-bottom: calc(50px + env(safe-area-inset-bottom, 0px) + 20px);
+  padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
   color: var(--readaria-ink);
 }
 
@@ -405,14 +406,18 @@ const onRefresh = async () => {
 }
 
 .listen-hero h1 {
-  font-size: 32px;
-  line-height: 1.05;
+  font-size: clamp(22px, 6vw, 28px);
+  line-height: 1.2;
   margin: 0 0 10px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .listen-card h2 {
-  font-size: 24px;
-  line-height: 1.12;
+  font-size: clamp(19px, 5vw, 23px);
+  line-height: 1.2;
   margin: 0;
 }
 
@@ -428,13 +433,19 @@ const onRefresh = async () => {
 .card-head {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .hero-actions {
   margin-top: 16px;
+}
+
+.hero-actions .van-button {
+  flex: 1;
+  min-width: 132px;
+  min-height: 44px;
 }
 
 .soft-button {
@@ -472,8 +483,8 @@ const onRefresh = async () => {
 }
 
 .queue-play-btn {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: 1px solid var(--readaria-border);
   background: rgba(255, 252, 248, 0.9);

@@ -236,7 +236,7 @@ const router = createRouter({
       path: '/learning',
       name: 'learning-hub',
       component: () => import('@/views/LearningHubView.vue'),
-      meta: { title: '分级精读与生词本', requiresAuth: true }
+      meta: { title: '分级精读与生词本', requiresAuth: true, hideTabbar: true }
     },
     ...(isDemoMode ? [{ path: '/demo', redirect: '/' }] : [])
     // Week 5 Cleanup (2025-11-20): WeChatConfigView route removed

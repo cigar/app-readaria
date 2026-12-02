@@ -1,6 +1,12 @@
 <template>
   <div class="learning-hub-page">
-    <van-nav-bar title="分级精读与生词本" left-arrow @click-left="$router.back()" />
+    <van-nav-bar
+      title="分级精读与生词本"
+      left-arrow
+      fixed
+      placeholder
+      @click-left="$router.back()"
+    />
 
     <!-- 阅读等级卡 -->
     <div class="section-card level-card">
@@ -11,12 +17,22 @@
           最近测评得分：{{ profile.score }} 分
         </div>
       </div>
-      <van-button size="small" type="primary" @click="openLevelTest">
+      <van-button round size="small" type="primary" class="level-btn" @click="openLevelTest">
         {{ profile.score !== null ? '重新测评' : '开始等级测试' }}
       </van-button>
     </div>
 
-    <van-tabs v-model:active="activeTab">
+    <van-tabs
+      v-model:active="activeTab"
+      sticky
+      :offset-top="46"
+      swipeable
+      color="#c75b39"
+      title-active-color="#172130"
+      title-inactive-color="rgba(23, 33, 48, 0.56)"
+      background="var(--readaria-paper)"
+      class="editorial-tabs"
+    >
       <!-- Tab 1: 文章分级精读与难点句解析 -->
       <van-tab v-if="articleId" title="文章精读" name="study">
         <div class="section-card">
@@ -24,17 +40,15 @@
             超纲生词推荐（高于 {{ highlights.reading_level || profile.reading_level }}）
           </div>
           <div class="word-chips">
-            <van-tag
+            <button
               v-for="item in highlights.highlighted_words"
               :key="item.word"
-              type="primary"
-              plain
-              size="medium"
+              type="button"
               class="word-chip"
               @click="saveWord(item.word, item.cefr_level)"
             >
-              + {{ item.word }} ({{ item.cefr_level }})
-            </van-tag>
+              + {{ item.word }} <span class="chip-level">{{ item.cefr_level }}</span>
+            </button>
           </div>
         </div>
 
@@ -46,14 +60,18 @@
             :class="{ 'is-hard': hardSentenceSet.has(idx) }"
           >
             <div class="sentence-meta">
-              <span>#{{ idx + 1 }}</span>
-              <van-tag v-if="hardSentenceSet.has(idx)" type="warning" plain>难点句</van-tag>
+              <span class="sent-idx">#{{ idx + 1 }}</span>
+              <span v-if="hardSentenceSet.has(idx)" class="hard-badge">难点句</span>
             </div>
             <p class="sentence-text">{{ sent }}</p>
             <div class="sentence-actions">
-              <van-button size="mini" type="primary" plain @click="explainSentence(idx, sent)">
+              <button
+                type="button"
+                class="explain-btn"
+                @click="explainSentence(idx, sent)"
+              >
                 ✨ 语法精讲
-              </van-button>
+              </button>
             </div>
           </div>
         </div>
@@ -62,7 +80,7 @@
       <!-- Tab 2: 生词本 & 闪卡复习 -->
       <van-tab title="生词本复习" name="vocab">
         <div class="vocab-toolbar">
-          <van-switch v-model="dueOnly" size="20px" @change="loadVocab" />
+          <van-switch v-model="dueOnly" size="22px" active-color="#c75b39" @change="loadVocab" />
           <span>仅显示待复习 ({{ vocabItems.length }})</span>
         </div>
 
@@ -71,16 +89,22 @@
         <div v-else class="vocab-list">
           <div v-for="item in vocabItems" :key="item.id" class="section-card vocab-card">
             <div class="vocab-head">
-              <strong>{{ item.word }}</strong>
-              <van-tag type="primary" plain>{{ item.cefr_level || 'B1' }}</van-tag>
+              <strong class="vocab-word">{{ item.word }}</strong>
+              <span class="level-tag">{{ item.cefr_level || 'B1' }}</span>
               <span class="mastery">熟练度 {{ item.mastery_level }}/5</span>
             </div>
             <p v-if="item.definition_zh" class="vocab-def">{{ item.definition_zh }}</p>
             <p v-if="item.context_sentence" class="vocab-ctx">“{{ item.context_sentence }}”</p>
             <div class="review-actions">
-              <van-button size="mini" type="danger" plain @click="submitReview(item.id, 1)">不认识</van-button>
-              <van-button size="mini" type="warning" plain @click="submitReview(item.id, 3)">模糊</van-button>
-              <van-button size="mini" type="success" plain @click="submitReview(item.id, 5)">已掌握</van-button>
+              <button type="button" class="review-btn danger" @click="submitReview(item.id, 1)">
+                不认识
+              </button>
+              <button type="button" class="review-btn warn" @click="submitReview(item.id, 3)">
+                模糊
+              </button>
+              <button type="button" class="review-btn ok" @click="submitReview(item.id, 5)">
+                已掌握
+              </button>
             </div>
           </div>
         </div>
@@ -88,43 +112,71 @@
     </van-tabs>
 
     <!-- 等级测试弹窗 -->
-    <van-popup v-model:show="showTestPopup" position="bottom" round style="max-height: 85vh; padding: 16px; overflow-y: auto;">
-      <h3>CEFR 英语阅读等级快测</h3>
-      <div v-for="(q, qIdx) in testQuestions" :key="q.id" class="question-block">
-        <p class="q-prompt">{{ qIdx + 1 }}. [{{ q.level }}] {{ q.prompt }}</p>
-        <van-radio-group v-model="testAnswers[q.id]">
-          <van-radio v-for="(opt, oIdx) in q.options" :key="oIdx" :name="oIdx" class="q-option">
-            {{ opt }}
-          </van-radio>
-        </van-radio-group>
+    <van-popup
+      v-model:show="showTestPopup"
+      position="bottom"
+      round
+      safe-area-inset-bottom
+      class="sheet-popup"
+    >
+      <div class="sheet-wrap">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3>CEFR 英语阅读等级快测</h3>
+          <van-icon name="cross" size="18" @click="showTestPopup = false" />
+        </div>
+        <div class="sheet-body">
+          <div v-for="(q, qIdx) in testQuestions" :key="q.id" class="question-block">
+            <p class="q-prompt">{{ qIdx + 1 }}. [{{ q.level }}] {{ q.prompt }}</p>
+            <van-radio-group v-model="testAnswers[q.id]">
+              <van-radio v-for="(opt, oIdx) in q.options" :key="oIdx" :name="oIdx" class="q-option">
+                {{ opt }}
+              </van-radio>
+            </van-radio-group>
+          </div>
+        </div>
+        <van-button block round type="primary" class="submit-btn" @click="finishLevelTest">
+          提交测评
+        </van-button>
       </div>
-      <van-button block type="primary" @click="finishLevelTest">提交测评</van-button>
     </van-popup>
 
     <!-- 语法精讲弹窗 -->
-    <van-popup v-model:show="showAnalysisPopup" position="bottom" round style="max-height: 75vh; padding: 16px; overflow-y: auto;">
-      <h3>✨ 句子语法与词汇精讲（{{ activeAnalysis?.reading_level }}）</h3>
-      <div v-if="activeAnalysis?.analysis">
-        <p><strong>译文：</strong>{{ activeAnalysis.analysis.translation_zh }}</p>
-        <p><strong>句法结构：</strong>{{ activeAnalysis.analysis.grammar_structure }}</p>
-        <div v-if="activeAnalysis.analysis.clause_breakdown?.length">
-          <strong>分句拆解：</strong>
-          <ul>
-            <li v-for="(c, i) in activeAnalysis.analysis.clause_breakdown" :key="i">{{ c }}</li>
-          </ul>
+    <van-popup
+      v-model:show="showAnalysisPopup"
+      position="bottom"
+      round
+      safe-area-inset-bottom
+      class="sheet-popup"
+    >
+      <div class="sheet-wrap">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3>✨ 句子语法与词汇精讲（{{ activeAnalysis?.reading_level }}）</h3>
+          <van-icon name="cross" size="18" @click="showAnalysisPopup = false" />
         </div>
-        <div v-if="activeAnalysis.analysis.key_vocabulary?.length">
-          <strong>核心词汇：</strong>
-          <div class="word-chips">
-            <van-tag
-              v-for="kw in activeAnalysis.analysis.key_vocabulary"
-              :key="kw.word"
-              type="primary"
-              plain
-              @click="saveWord(kw.word, kw.cefr_level, kw.meaning_zh)"
-            >
-              + {{ kw.word }} ({{ kw.cefr_level }}) {{ kw.meaning_zh }}
-            </van-tag>
+        <div v-if="activeAnalysis?.analysis" class="sheet-body analysis-body">
+          <p><strong>译文：</strong>{{ activeAnalysis.analysis.translation_zh }}</p>
+          <p><strong>句法结构：</strong>{{ activeAnalysis.analysis.grammar_structure }}</p>
+          <div v-if="activeAnalysis.analysis.clause_breakdown?.length" class="analysis-section">
+            <strong>分句拆解：</strong>
+            <ul>
+              <li v-for="(c, i) in activeAnalysis.analysis.clause_breakdown" :key="i">{{ c }}</li>
+            </ul>
+          </div>
+          <div v-if="activeAnalysis.analysis.key_vocabulary?.length" class="analysis-section">
+            <strong>核心词汇（点击收藏）：</strong>
+            <div class="word-chips">
+              <button
+                v-for="kw in activeAnalysis.analysis.key_vocabulary"
+                :key="kw.word"
+                type="button"
+                class="word-chip"
+                @click="saveWord(kw.word, kw.cefr_level, kw.meaning_zh)"
+              >
+                + {{ kw.word }} ({{ kw.cefr_level }}) {{ kw.meaning_zh }}
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -252,106 +304,320 @@ onMounted(async () => {
 <style scoped>
 .learning-hub-page {
   min-height: 100vh;
-  background: #f7f8fa;
-  padding-bottom: 80px;
+  min-height: 100dvh;
+  background: var(--readaria-paper);
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  color: var(--readaria-ink);
 }
+
+.editorial-tabs :deep(.van-tabs__wrap) {
+  border-bottom: 1px solid var(--readaria-border);
+}
+
 .section-card {
-  margin: 12px;
-  padding: 14px;
-  background: #fff;
-  border-radius: 12px;
+  margin: 12px 14px;
+  padding: 16px;
+  background: var(--readaria-surface);
+  border: 1px solid var(--readaria-border);
+  border-radius: 18px;
+  box-shadow: 0 4px 14px rgba(64, 45, 31, 0.04);
 }
+
 .level-card {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
 }
+
 .level-title {
   font-size: 12px;
-  color: #666;
+  color: var(--readaria-muted);
 }
+
 .level-badge {
-  font-size: 24px;
+  font-family: var(--readaria-serif);
+  font-size: 28px;
   font-weight: 700;
-  color: #1989fa;
+  line-height: 1.2;
+  color: var(--readaria-accent);
 }
+
 .level-sub {
   font-size: 12px;
-  color: #888;
+  color: var(--readaria-muted);
 }
+
+.level-btn {
+  min-height: 40px;
+  padding: 0 16px;
+  flex-shrink: 0;
+}
+
 .sub-title {
   font-size: 13px;
   font-weight: 600;
-  margin-bottom: 8px;
+  color: var(--readaria-ink);
+  margin-bottom: 10px;
 }
+
 .word-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
+
 .word-chip {
-  cursor: pointer;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(199, 91, 57, 0.3);
+  background: rgba(199, 91, 57, 0.07);
+  color: var(--readaria-ink);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: transform 0.12s ease, background 0.15s ease;
 }
+
+.word-chip:active {
+  transform: scale(0.96);
+  background: rgba(199, 91, 57, 0.16);
+}
+
+.chip-level {
+  font-size: 11px;
+  color: var(--readaria-accent);
+  font-weight: 700;
+}
+
 .sentence-list {
-  padding: 0 12px;
+  padding: 0 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
+
 .sentence-card {
-  background: #fff;
-  padding: 12px;
-  border-radius: 10px;
+  background: var(--readaria-surface);
+  border: 1px solid var(--readaria-border);
+  padding: 15px;
+  border-radius: 16px;
 }
+
 .sentence-card.is-hard {
-  border-left: 3px solid #ff976a;
+  border-left: 4px solid var(--readaria-accent);
 }
+
 .sentence-meta {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #888;
+  color: var(--readaria-muted);
 }
+
+.sent-idx {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.hard-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--readaria-accent-soft);
+  color: var(--readaria-accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .sentence-text {
-  margin: 6px 0 8px;
-  line-height: 1.5;
+  margin: 8px 0 12px;
+  font-family: var(--readaria-serif);
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--readaria-ink);
 }
+
+.explain-btn {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-paper);
+  color: var(--readaria-navy);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.explain-btn:active {
+  background: var(--readaria-stone);
+}
+
 .vocab-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 16px 0;
+  gap: 10px;
+  padding: 14px 16px 4px;
   font-size: 13px;
+  color: var(--readaria-muted);
 }
+
 .vocab-head {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-bottom: 6px;
 }
+
+.vocab-word {
+  font-family: var(--readaria-serif);
+  font-size: 18px;
+  color: var(--readaria-ink);
+}
+
+.level-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--readaria-accent-soft);
+  color: var(--readaria-accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
 .mastery {
   margin-left: auto;
   font-size: 12px;
-  color: #888;
+  color: var(--readaria-muted);
+  font-variant-numeric: tabular-nums;
 }
+
+.vocab-def {
+  font-size: 14px;
+  color: var(--readaria-ink);
+  margin: 4px 0;
+}
+
 .vocab-ctx {
-  font-size: 12px;
-  color: #666;
-  margin: 6px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--readaria-muted);
+  margin: 6px 0 12px;
 }
+
 .review-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
-  margin-top: 8px;
 }
+
+.review-btn {
+  height: 42px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  transition: transform 0.12s ease;
+}
+
+.review-btn:active {
+  transform: scale(0.96);
+}
+
+.review-btn.danger {
+  background: rgba(214, 69, 69, 0.1);
+  border-color: rgba(214, 69, 69, 0.28);
+  color: #b83232;
+}
+
+.review-btn.warn {
+  background: rgba(199, 91, 57, 0.1);
+  border-color: rgba(199, 91, 57, 0.3);
+  color: #b55333;
+}
+
+.review-btn.ok {
+  background: rgba(27, 41, 58, 0.08);
+  border-color: rgba(27, 41, 58, 0.24);
+  color: var(--readaria-navy);
+}
+
+/* 底部抽屉 */
+.sheet-wrap {
+  max-height: 82dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 18px 20px;
+  background: var(--readaria-surface);
+}
+
+.sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(23, 33, 48, 0.16);
+  margin: 0 auto 12px;
+  flex-shrink: 0;
+}
+
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-shrink: 0;
+}
+
+.sheet-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--readaria-ink);
+}
+
+.sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 12px;
+}
+
+.analysis-body p {
+  margin: 0 0 10px;
+  line-height: 1.6;
+}
+
+.analysis-section {
+  margin-top: 12px;
+}
+
+.analysis-section ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  line-height: 1.6;
+}
+
 .question-block {
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
+
 .q-prompt {
   font-weight: 600;
-  margin-bottom: 8px;
+  line-height: 1.45;
+  margin: 0 0 10px;
 }
+
 .q-option {
-  margin-bottom: 6px;
+  min-height: 42px;
+  padding: 6px 0;
+}
+
+.submit-btn {
+  min-height: 46px;
+  margin-top: 8px;
+  flex-shrink: 0;
 }
 </style>

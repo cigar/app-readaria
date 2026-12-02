@@ -890,23 +890,25 @@ const emptyStateDescription = computed(() => {
 <style scoped>
 .feed-view {
   min-height: 100vh;
+  min-height: 100dvh;
   background: linear-gradient(180deg, var(--readaria-paper) 0%, #f2eadf 100%);
-  padding-bottom: calc(50px + env(safe-area-inset-bottom, 0px) + 20px);
+  padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
 }
 
 .nav-right-buttons {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 4px;
 }
 
 .nav-icon {
   color: var(--readaria-ink);
   cursor: pointer;
-  padding: 4px;
-  transition: color 0.2s;
-  min-width: 28px;
-  min-height: 28px;
+  padding: 6px;
+  border-radius: 50%;
+  transition: color 0.2s, background 0.15s;
+  min-width: 40px;
+  min-height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -914,6 +916,7 @@ const emptyStateDescription = computed(() => {
 
 .nav-icon:active {
   color: var(--readaria-accent);
+  background: rgba(23, 33, 48, 0.06);
   transform: scale(0.95);
 }
 
@@ -1038,9 +1041,13 @@ const emptyStateDescription = computed(() => {
 .featured-button {
   border: 0;
   border-radius: 999px;
+  min-height: 42px;
   padding: 10px 16px;
   font-size: 13px;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .overview-cta,
@@ -1056,18 +1063,25 @@ const emptyStateDescription = computed(() => {
 
 .quick-filter-row {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   padding: 0 12px 8px;
   overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.quick-filter-row::-webkit-scrollbar {
+  display: none;
 }
 
 .quick-filter {
   border: 0;
   border-radius: 999px;
-  padding: 8px 14px;
+  min-height: 36px;
+  padding: 8px 16px;
   background: rgba(23, 33, 48, 0.06);
   color: var(--readaria-muted);
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -1150,32 +1164,45 @@ const emptyStateDescription = computed(() => {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .queue-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  transition: transform 0.2s;
-  padding: 4px;
+  transition: transform 0.15s, background 0.15s;
 }
 
 .queue-btn:active {
-  transform: scale(0.9);
+  transform: scale(0.92);
+  background: rgba(23, 33, 48, 0.07);
 }
 
 .queue-btn.in-queue {
-  opacity: 0.6;
+  opacity: 0.7;
 }
 
 .play-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   cursor: pointer;
-  transition: transform 0.2s;
+  transition: transform 0.15s, background 0.15s;
 }
 
 .play-btn:active {
-  transform: scale(0.9);
+  transform: scale(0.92);
+  background: rgba(199, 91, 57, 0.12);
 }
 
 .article-header {
