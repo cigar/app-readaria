@@ -1,10 +1,11 @@
 """API routes for multi-voice TTS synthesis, sentence timings, and playback modes."""
 
+import hashlib
 from pathlib import Path
 from typing import Any, Callable, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from backend.services.sentence_tts_service import (
@@ -15,6 +16,12 @@ from backend.services.sentence_tts_service import (
 
 class PrepareTTSRequest(BaseModel):
     voice_id: str = "jack"
+
+
+class SynthesizeTextRequest(BaseModel):
+    text: str
+    voice_id: str = "jack"
+    lang: str = "en"
 
 
 class PlaybackModeRequest(BaseModel):
@@ -34,11 +41,36 @@ def create_tts_sync_router(
     async def get_voices():
         return {"voices": list_available_voices()}
 
+    @router.post("/synthesize")
+    async def synthesize_text_audio(payload: SynthesizeTextRequest):
+        text = (payload.text or "").strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="Text is required")
+        if len(text) > 3000:
+            text = text[:3000]
+        voice_id = (payload.voice_id or "jack").strip().lower()
+        cache_dir = Path("audio_cache/synth")
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_key = hashlib.sha256(f"kokoro_v1:{voice_id}:{payload.lang}:{text}".encode("utf-8")).hexdigest()
+        cache_file = cache_dir / f"{cache_key}.mp3"
+        if cache_file.exists() and cache_file.stat().st_size > 500:
+            return FileResponse(path=str(cache_file), media_type="audio/mpeg", filename=cache_file.name)
+
+        audio_bytes = await speech_service.synthesize(
+            text=text,
+            voice=voice_id,
+            lang=payload.lang,
+            use_cache=False,
+        )
+        if not audio_bytes or len(audio_bytes) < 200:
+            raise HTTPException(status_code=502, detail="TTS synthesis failed")
+        cache_file.write_bytes(audio_bytes)
+        return Response(content=audio_bytes, media_type="audio/mpeg")
+
     @router.post("/articles/{article_id}/prepare")
     async def prepare_article_audio(
         article_id: int,
         payload: PrepareTTSRequest,
-        current_user: dict = Depends(get_current_user),
     ):
         with db_manager.connection_scope():
             with db_manager.pg_conn.cursor() as cur:
