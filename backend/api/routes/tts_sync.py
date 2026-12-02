@@ -41,7 +41,7 @@ def create_tts_sync_router(
     async def get_voices():
         return {"voices": list_available_voices()}
 
-    @router.post("/synthesize")
+    @router.post("/speak")
     async def synthesize_text_audio(payload: SynthesizeTextRequest):
         text = (payload.text or "").strip()
         if not text:
