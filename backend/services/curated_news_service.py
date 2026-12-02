@@ -5,10 +5,56 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
+try:
+    import httpx
+    from bs4 import BeautifulSoup
+except ImportError:
+    httpx = None
+    BeautifulSoup = None
+
 from backend.config.curated_topics import CURATED_TOPICS, list_curated_topics
 from backend.utils.url import generate_content_hash, normalize_url
 
 logger = logging.getLogger(__name__)
+
+
+async def enrich_short_article_content(article: Dict[str, Any], min_words: int = 120) -> Dict[str, Any]:
+    """Fetch clean paragraph text from the article URL when RSS only provides a short summary."""
+    if httpx is None or BeautifulSoup is None:
+        return article
+    existing = _strip_html(article.get("content") or article.get("summary") or "")
+    if len(existing.split()) >= min_words:
+        return article
+
+    url = article.get("normalized_url") or article.get("link") or article.get("url")
+    if not url or not str(url).startswith(("http://", "https://")):
+        return article
+
+    try:
+        headers = {"User-Agent": "Mozilla/5.0 (compatible; ReadariaBot/1.0)"}
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+            resp = await client.get(url, headers=headers)
+            if resp.status_code >= 400 or "text/html" not in resp.headers.get("content-type", ""):
+                return article
+            soup = BeautifulSoup(resp.text, "html.parser")
+            for tag in soup(["script", "style", "nav", "header", "footer", "aside", "noscript"]):
+                tag.decompose()
+            root = soup.find("article") or soup.find("main") or soup.body
+            if not root:
+                return article
+            paragraphs = [
+                re.sub(r"\s+", " ", p.get_text(" ", strip=True)).strip()
+                for p in root.find_all("p")
+            ]
+            substantive = [p for p in paragraphs if len(p) >= 45]
+            extracted = "\n\n".join(substantive[:20])
+            if len(extracted.split()) > len(existing.split()):
+                updated = dict(article)
+                updated["content"] = extracted
+                return updated
+    except Exception as exc:
+        logger.debug("Full-text enrichment skipped for %s: %s", url, exc)
+    return article
 
 
 def _strip_html(raw: str) -> str:
@@ -191,6 +237,10 @@ class CuratedNewsService:
                 logger.warning("Curated topic %s fetch failed: %s", topic_id, exc)
 
             selected = select_top_articles(raw_articles, limit=topic_def["daily_limit"])
+            enriched_selected: List[Dict[str, Any]] = []
+            for art in selected:
+                enriched_selected.append(await enrich_short_article_content(art))
+            selected = enriched_selected
             stored_count = 0
 
             with self.db_manager.connection_scope():
