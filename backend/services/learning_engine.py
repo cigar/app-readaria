@@ -437,55 +437,96 @@ class LearningEngine:
                 row = cur.fetchone()
         if row:
             data = row[0] if isinstance(row[0], dict) else json.loads(row[0])
-            return {"cached": True, "reading_level": level, "analysis": data}
+            zh = str(data.get("translation_zh") or "")
+            if zh and not zh.startswith("（当前未配置") and not zh.startswith("(当前未配置"):
+                return {"cached": True, "reading_level": level, "analysis": data}
 
-        analysis = self._generate_sentence_analysis(target_sentence, level)
-        with self.db_manager.connection_scope():
-            with self.db_manager.pg_conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO sentence_grammar_analyses
-                        (article_id, sentence_index, target_sentence, reading_level, analysis_json)
-                    VALUES (%s, %s, %s, %s, %s::jsonb)
-                    ON CONFLICT (article_id, sentence_index, reading_level) DO UPDATE SET
-                        analysis_json = EXCLUDED.analysis_json
-                    """,
-                    (article_id, sentence_index, target_sentence, level, json.dumps(analysis, ensure_ascii=False)),
-                )
-                self.db_manager.pg_conn.commit()
+        analysis, from_llm = self._generate_sentence_analysis(target_sentence, level)
+        if from_llm:
+            with self.db_manager.connection_scope():
+                with self.db_manager.pg_conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO sentence_grammar_analyses
+                            (article_id, sentence_index, target_sentence, reading_level, analysis_json)
+                        VALUES (%s, %s, %s, %s, %s::jsonb)
+                        ON CONFLICT (article_id, sentence_index, reading_level) DO UPDATE SET
+                            analysis_json = EXCLUDED.analysis_json
+                        """,
+                        (article_id, sentence_index, target_sentence, level, json.dumps(analysis, ensure_ascii=False)),
+                    )
+                    self.db_manager.pg_conn.commit()
 
         return {"cached": False, "reading_level": level, "analysis": analysis}
 
-    def _generate_sentence_analysis(self, sentence: str, level: str) -> Dict[str, Any]:
+    def _generate_sentence_analysis(self, sentence: str, level: str) -> tuple[Dict[str, Any], bool]:
+        prompt = (
+            f"You are an English reading tutor for a {level} CEFR Chinese learner.\n"
+            f"Analyze this English sentence: \"{sentence}\"\n"
+            "Return ONLY valid JSON (no markdown, no explanation outside JSON) with keys:\n"
+            "- translation_zh (string: natural Simplified Chinese translation)\n"
+            "- grammar_structure (string: clear Chinese explanation of main clause, tense, and syntax)\n"
+            "- clause_breakdown (array of strings: break the sentence into logical clauses with brief Chinese labels)\n"
+            "- key_vocabulary (array of 2-5 objects with keys word, cefr_level, meaning_zh)\n"
+            "- level_tip (string: 1 concise Chinese study tip tailored for this CEFR level)"
+        )
+
+        # 1. Try injected openai_client if available
         if self.openai_client is not None:
             try:
-                try:
-                    from core.config.settings import settings as _app_settings
-                    model_name = getattr(_app_settings, "openai_model", None) or "gpt-4o-mini"
-                except Exception:
-                    model_name = "gpt-4o-mini"
-                prompt = (
-                    f"You are an English reading tutor for a {level} CEFR learner.\n"
-                    f"Analyze this sentence: \"{sentence}\"\n"
-                    "Return valid JSON with keys: translation_zh (string), grammar_structure (string), "
-                    "clause_breakdown (array of strings), key_vocabulary (array of {word, cefr_level, meaning_zh}), "
-                    "level_tip (string)."
-                )
+                from core.config.settings import settings as _app_settings
+                model_name = getattr(_app_settings, "openai_model", None) or "gpt-4o-mini"
                 resp = self.openai_client.chat.completions.create(
                     model=model_name,
                     messages=[{"role": "user", "content": prompt}],
-                    response_format={"type": "json_object"},
                     temperature=0.2,
                 )
                 content = (resp.choices[0].message.content or "").strip()
-                if content.startswith("```"):
-                    content = re.sub(r"^```(?:json)?\s*", "", content)
-                    content = re.sub(r"\s*```$", "", content).strip()
-                return json.loads(content)
+                parsed = self._parse_llm_json(content)
+                if parsed:
+                    return parsed, True
             except Exception as exc:
-                logger.warning("LLM sentence analysis failed, using rule-based fallback: %s", exc)
+                logger.warning("Injected openai_client analysis failed: %s", exc)
 
-        # Deterministic rule-based fallback when LLM is not configured
+        # 2. Directly call configured OpenAI-compatible free LLM (e.g. Cloudflare Workers AI Llama 3.3 / Ollama)
+        try:
+            import httpx
+            from core.config.settings import settings as _app_settings
+
+            base_url = (getattr(_app_settings, "openai_base_url", "") or "").strip().rstrip("/")
+            api_key = (getattr(_app_settings, "openai_api_key", "") or "").strip()
+            model_name = (getattr(_app_settings, "openai_model", "") or "@cf/meta/llama-3.3-70b-instruct-fp8-fast").strip()
+            if base_url and api_key:
+                endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
+                with httpx.Client(timeout=25.0) as client:
+                    resp = client.post(
+                        endpoint,
+                        headers={
+                            "Authorization": f"Bearer {api_key}",
+                            "Content-Type": "application/json",
+                            "User-Agent": "Mozilla/5.0 Readaria/1.0",
+                        },
+                        json={
+                            "model": model_name,
+                            "messages": [{"role": "user", "content": prompt}],
+                            "temperature": 0.2,
+                            "max_tokens": 900,
+                        },
+                    )
+                if resp.status_code == 200:
+                    body = resp.json()
+                    content = (
+                        ((body.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                    ).strip()
+                    parsed = self._parse_llm_json(content)
+                    if parsed:
+                        return parsed, True
+                else:
+                    logger.warning("Direct LLM HTTP %s: %s", resp.status_code, resp.text[:200])
+        except Exception as exc:
+            logger.warning("Direct LLM sentence analysis failed, using rule-based fallback: %s", exc)
+
+        # Deterministic rule-based fallback when LLM is temporarily unavailable
         tokens = re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?", sentence)
         user_rank = CEFR_RANK.get(level, 1)
         key_vocab = []
@@ -499,11 +540,35 @@ class LearningEngine:
                 seen.add(low)
                 key_vocab.append({"word": low, "cefr_level": tier, "meaning_zh": "超纲词（可点击查词收藏）"})
 
-        clauses = [c.strip() for c in re.split(r"[,;]+", sentence) if c.strip()]
-        return {
-            "translation_zh": "（当前未配置在线 LLM，展示本地句法结构拆解；配置 OPENAI_API_KEY 后可自动生成地道译文）",
-            "grammar_structure": f"共 {len(tokens)} 词，包含 {len(clauses)} 个语义分句",
-            "clause_breakdown": clauses,
-            "key_vocabulary": key_vocab[:8],
-            "level_tip": f"已按你当前的 {level} 阅读等级自动标出超纲词汇。",
-        }
+        clauses = [c.strip() for c in re.split(r"[,;—–]+", sentence) if c.strip()]
+        return (
+            {
+                "translation_zh": "（在线 AI 精讲暂时繁忙，当前展示本地分句拆解，请稍后重试）",
+                "grammar_structure": f"共 {len(tokens)} 词，包含 {len(clauses)} 个语义分句",
+                "clause_breakdown": clauses,
+                "key_vocabulary": key_vocab[:8],
+                "level_tip": f"已按你当前的 {level} 阅读等级自动标出超纲词汇。",
+            },
+            False,
+        )
+
+    @staticmethod
+    def _parse_llm_json(content: str) -> Optional[Dict[str, Any]]:
+        if not content:
+            return None
+        cleaned = content.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+            cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+        try:
+            parsed = json.loads(cleaned)
+            return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            match = re.search(r"\{.*\}", cleaned, re.DOTALL)
+            if match:
+                try:
+                    parsed = json.loads(match.group(0))
+                    return parsed if isinstance(parsed, dict) else None
+                except Exception:
+                    return None
+            return None
