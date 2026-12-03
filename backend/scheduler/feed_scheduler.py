@@ -277,23 +277,6 @@ class FeedScheduler:
             asyncio.set_event_loop(None)
             loop.close()
 
-    def _run_daily_curated_refresh(self):
-        """每日精选外文主题（5 主题 x 10 篇）刷新任务"""
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            service = CuratedNewsService(db_manager=self.db_manager, rss_fetcher=self.rss_fetcher)
-            loop.run_until_complete(asyncio.wait_for(service.refresh_daily_topics(), timeout=600))
-        except Exception as e:
-            logger.error("每日精选主题刷新失败", extra={"error": str(e)})
-        finally:
-            try:
-                loop.run_until_complete(loop.shutdown_asyncgens())
-            except Exception:
-                pass
-            asyncio.set_event_loop(None)
-            loop.close()
-
     def _run_feed_validation(self):
         """运行候选 feed 验证任务"""
         try:
@@ -352,13 +335,52 @@ class FeedScheduler:
             asyncio.set_event_loop(None)
             loop.close()
 
+    async def _prewarm_daily_curated_audio(self, service: CuratedNewsService, top_per_topic: int = 2, voice_id: str = "jack"):
+        """预热每个精选主题前 N 篇文章的 TTS 音频，让用户早上打开即可秒播"""
+        try:
+            from backend.nlp.speech_service import get_speech_service
+            from backend.services.sentence_tts_service import SentenceTTSService
+
+            speech_service = get_speech_service(settings)
+            if not speech_service:
+                return
+            tts_service = SentenceTTSService(db_manager=self.db_manager, speech_service=speech_service)
+            daily = service.get_daily_curated()
+            articles_by_topic = daily.get("articles_by_topic") or {}
+            warmed = 0
+            for topic_id, articles in articles_by_topic.items():
+                for art in (articles or [])[:top_per_topic]:
+                    article_id = art.get("id")
+                    text = art.get("content") or art.get("summary") or art.get("title") or ""
+                    if not article_id or not text:
+                        continue
+                    try:
+                        await asyncio.wait_for(
+                            tts_service.prepare_article_tts(
+                                article_id=article_id,
+                                text=text,
+                                voice_id=voice_id,
+                            ),
+                            timeout=60,
+                        )
+                        warmed += 1
+                    except Exception as art_err:
+                        logger.warning(
+                            "预热精选音频失败",
+                            extra={"topic": topic_id, "article_id": article_id, "error": str(art_err)},
+                        )
+            logger.info("每日精选音频预热完成", extra={"warmed_count": warmed, "voice_id": voice_id})
+        except Exception as e:
+            logger.warning("每日精选音频预热跳过", extra={"error": str(e)})
+
     def _run_daily_curated_refresh(self):
-        """每日精选外文主题（5 主题 x 10 篇）刷新任务"""
+        """每日精选外文主题（5 主题 x 10 篇）刷新任务 + 热门音频预热"""
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         try:
             service = CuratedNewsService(db_manager=self.db_manager, rss_fetcher=self.rss_fetcher)
             loop.run_until_complete(asyncio.wait_for(service.refresh_daily_topics(), timeout=600))
+            loop.run_until_complete(asyncio.wait_for(self._prewarm_daily_curated_audio(service), timeout=600))
         except Exception as e:
             logger.error("每日精选主题刷新失败", extra={"error": str(e)})
         finally:

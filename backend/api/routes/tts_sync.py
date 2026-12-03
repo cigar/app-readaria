@@ -1,8 +1,10 @@
 """API routes for multi-voice TTS synthesis, sentence timings, and playback modes."""
 
 import hashlib
+import time
+from collections import defaultdict, deque
 from pathlib import Path
-from typing import Any, Callable, Literal, Optional
+from typing import Any, Callable, Deque, Dict, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, Response
@@ -12,6 +14,10 @@ from backend.services.sentence_tts_service import (
     SentenceTTSService,
     list_available_voices,
 )
+
+# Per-user rate limits for uncached TTS synthesis (prevents abuse / quota exhaustion)
+SPEAK_RATE_LIMIT_PER_MIN = 40
+SPEAK_DAILY_LIMIT = 300
 
 
 class PrepareTTSRequest(BaseModel):
@@ -28,6 +34,39 @@ class PlaybackModeRequest(BaseModel):
     play_mode: Literal["sequential", "single_once", "single_loop"]
 
 
+class _UserRateLimiter:
+    """Lightweight in-memory per-user sliding window limiter (1m + 24h)."""
+
+    def __init__(self, per_minute: int, per_day: int) -> None:
+        self.per_minute = per_minute
+        self.per_day = per_day
+        self._minute_hits: Dict[Any, Deque[float]] = defaultdict(deque)
+        self._day_hits: Dict[Any, Deque[float]] = defaultdict(deque)
+
+    def check_and_record(self, user_id: Any) -> None:
+        now = time.monotonic()
+        m_q = self._minute_hits[user_id]
+        while m_q and now - m_q[0] > 60.0:
+            m_q.popleft()
+        if len(m_q) >= self.per_minute:
+            raise HTTPException(
+                status_code=429,
+                detail="TTS rate limit exceeded (too many requests per minute). Please retry shortly.",
+            )
+
+        d_q = self._day_hits[user_id]
+        while d_q and now - d_q[0] > 86400.0:
+            d_q.popleft()
+        if len(d_q) >= self.per_day:
+            raise HTTPException(
+                status_code=429,
+                detail="Daily TTS synthesis limit reached. Please try again tomorrow.",
+            )
+
+        m_q.append(now)
+        d_q.append(now)
+
+
 def create_tts_sync_router(
     *,
     db_manager: Any,
@@ -36,13 +75,20 @@ def create_tts_sync_router(
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1/tts", tags=["tts-sync"])
     tts_service = SentenceTTSService(db_manager=db_manager, speech_service=speech_service)
+    speak_limiter = _UserRateLimiter(
+        per_minute=SPEAK_RATE_LIMIT_PER_MIN,
+        per_day=SPEAK_DAILY_LIMIT,
+    )
 
     @router.get("/voices")
     async def get_voices():
         return {"voices": list_available_voices()}
 
     @router.post("/speak")
-    async def synthesize_text_audio(payload: SynthesizeTextRequest):
+    async def synthesize_text_audio(
+        payload: SynthesizeTextRequest,
+        current_user: dict = Depends(get_current_user),
+    ):
         text = (payload.text or "").strip()
         if not text:
             raise HTTPException(status_code=400, detail="Text is required")
@@ -55,6 +101,9 @@ def create_tts_sync_router(
         cache_file = cache_dir / f"{cache_key}.mp3"
         if cache_file.exists() and cache_file.stat().st_size > 500:
             return FileResponse(path=str(cache_file), media_type="audio/mpeg", filename=cache_file.name)
+
+        # Rate-limit uncached syntheses per authenticated user
+        speak_limiter.check_and_record(current_user["id"])
 
         audio_bytes = await speech_service.synthesize(
             text=text,
@@ -71,6 +120,7 @@ def create_tts_sync_router(
     async def prepare_article_audio(
         article_id: int,
         payload: PrepareTTSRequest,
+        current_user: dict = Depends(get_current_user),
     ):
         with db_manager.connection_scope():
             with db_manager.pg_conn.cursor() as cur:
