@@ -6,6 +6,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { showToast, showLoadingToast, closeToast, showDialog } from 'vant'
 import { getArticles } from '@/api/feeds'
+import { getDailyCuratedArticles } from '@/api/learning'
 import { useArticleStore } from '@/stores/articleStore'
 import { useFeedStore } from '@/stores/feedStore'
 import { usePlayerStore } from '@/stores/playerStore'
@@ -31,6 +32,8 @@ const podcastStore = usePodcastStore()
 const onboardingStore = useOnboardingStore()
 
 const articles = ref([])
+const curatedStarterArticles = ref([])
+const curatedStarterLoading = ref(false)
 const seenUrls = ref(new Set())
 const loading = ref(false)
 const finished = ref(false)
@@ -39,6 +42,41 @@ const overviewTodayReadyCount = ref(0)
 const currentPage = ref(1)
 const pageSize = 20
 const requestGeneration = ref(0) // 防止快速切换 tab/sort 导致旧请求污染列表
+
+const openCuratedStudy = (articleId) => {
+  router.push({ name: 'learning-hub', query: { articleId } })
+}
+
+const loadCuratedStarter = async () => {
+  if (curatedStarterLoading.value || curatedStarterArticles.value.length > 0) return
+  curatedStarterLoading.value = true
+  try {
+    const res = await getDailyCuratedArticles()
+    const data = res?.data || res
+    const byTopic = data?.articles_by_topic || {}
+    const picked = []
+    for (const topicId of ['tech', 'finance', 'lifestyle', 'sports', 'travel']) {
+      const list = byTopic[topicId] || []
+      if (list.length > 0) picked.push(list[0])
+      if (picked.length >= 5) break
+    }
+    curatedStarterArticles.value = picked
+  } catch {
+    // non-blocking
+  } finally {
+    curatedStarterLoading.value = false
+  }
+}
+
+watch(
+  () => feedStore.feeds.length,
+  (len) => {
+    if (len === 0) {
+      loadCuratedStarter()
+    }
+  },
+  { immediate: true }
+)
 
 // 源筛选 — 横滑 tabs
 const activeTab = ref(0) // 0 = All, 1+ = specific feeds
@@ -882,10 +920,71 @@ const emptyStateDescription = computed(() => {
 
       <van-empty v-if="filteredArticles.length === 0 && !loading && finished && hasFeeds" :description="emptyStateDescription" />
 
-      <van-empty
+      <section
         v-if="!hasFeeds && !loading && isNetworkOnline"
-        :description="$t('articles.subscribeFirst')"
-      />
+        class="starter-curated"
+      >
+        <div class="starter-head">
+          <div>
+            <p class="overview-kicker">READY TO LISTEN</p>
+            <h3>今日外刊精选 · 立即试听</h3>
+          </div>
+          <button
+            type="button"
+            class="starter-more-btn"
+            @click="router.push({ name: 'curated-daily' })"
+          >
+            查看全部
+          </button>
+        </div>
+
+        <div v-if="curatedStarterLoading" class="starter-loading">
+          <van-loading size="20" color="var(--readaria-accent)">加载今日精选...</van-loading>
+        </div>
+
+        <div v-else-if="curatedStarterArticles.length > 0" class="starter-list">
+          <div
+            v-for="item in curatedStarterArticles"
+            :key="item.id || item.url"
+            class="starter-card"
+            :class="{ playing: isPlaying(item) }"
+          >
+            <div class="starter-meta">
+              <span>{{ item.source || 'Daily Curated' }}</span>
+              <span v-if="item.reading_time">· {{ item.reading_time }} min</span>
+            </div>
+            <h4 class="starter-title" @click="openCuratedStudy(item.id)">{{ item.title }}</h4>
+            <p v-if="item.summary" class="starter-summary">{{ truncateSummary(item.summary, 96) }}</p>
+            <div class="starter-actions">
+              <button
+                type="button"
+                class="featured-button featured-button--primary"
+                @click.stop="handlePlayClick(item)"
+              >
+                {{ isPlaying(item) && !playerStore.isPaused ? $t('podcast.pause') : '立即朗读' }}
+              </button>
+              <button
+                type="button"
+                class="featured-button"
+                @click.stop="openCuratedStudy(item.id)"
+              >
+                分级精读
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <van-empty
+          v-else
+          :description="$t('articles.subscribeFirst')"
+        />
+
+        <div class="starter-footer">
+          <van-button round plain block class="soft-feed-btn" @click="goToManage">
+            添加我的 RSS 订阅源
+          </van-button>
+        </div>
+      </section>
     </van-pull-refresh>
 
     <!-- 排序弹窗 -->
@@ -1092,6 +1191,107 @@ const emptyStateDescription = computed(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 新用户零门槛首屏精选 */
+.starter-curated {
+  padding: 10px 12px 16px;
+}
+
+.starter-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 0 2px;
+}
+
+.starter-head h3 {
+  margin: 0;
+  font-family: var(--readaria-serif);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--readaria-ink);
+}
+
+.starter-more-btn {
+  border: none;
+  background: transparent;
+  color: var(--readaria-accent);
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 36px;
+  padding: 0 6px;
+}
+
+.starter-loading {
+  padding: 28px 0;
+  text-align: center;
+}
+
+.starter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.starter-card {
+  padding: 16px;
+  border-radius: 18px;
+  background: rgba(255, 252, 248, 0.94);
+  border: 1px solid var(--readaria-border);
+  box-shadow: 0 6px 18px rgba(64, 45, 31, 0.05);
+}
+
+.starter-card.playing {
+  border-color: rgba(199, 91, 57, 0.45);
+}
+
+.starter-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #9a674f;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+
+.starter-title {
+  margin: 0 0 8px;
+  font-family: var(--readaria-serif);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: var(--readaria-ink);
+}
+
+.starter-summary {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--readaria-muted);
+}
+
+.starter-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.starter-actions .featured-button {
+  flex: 1;
+}
+
+.starter-footer {
+  margin-top: 14px;
+}
+
+.soft-feed-btn {
+  min-height: 44px;
+  background: rgba(255, 252, 248, 0.85) !important;
+  border-color: var(--readaria-border) !important;
+  color: var(--readaria-navy) !important;
 }
 
 .feed-overview {

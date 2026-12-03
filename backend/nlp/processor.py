@@ -1,5 +1,4 @@
-import spacy
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 import logging
 import re
 import time
@@ -11,32 +10,36 @@ from backend.utils.language_detect import detect_content_language
 class NLPProcessor:
     def __init__(self):
         self.logger = logging.getLogger(__name__)
-        self.logger.info("初始化NLP处理器...")
-        
-        self.logger.info("加载spaCy中文模型...")
-        self.nlp = spacy.load("zh_core_web_sm")
-        self.logger.info("spaCy中文模型加载完成")
-        
-        # 导入配置
-        from core.config.settings import settings
-        from backend.nlp.openai_client import get_chat_llm_with_fallback
+        self.logger.info("初始化NLP处理器（spaCy 与 LLM 均采用懒加载以加速启动）...")
 
-        # 初始化ChatGPT（带 OpenRouter fallback）
-        self.logger.info("初始化ChatGPT...")
-        self.llm = get_chat_llm_with_fallback()
-        self.logger.info("ChatGPT初始化完成")
-        
+        self._nlp: Optional[Any] = None
+        self._llm: Optional[Any] = None
+
         # 初始化提示模板
-        self.logger.info("初始化提示模板...")
         self.summary_prompt = ChatPromptTemplate.from_messages([
             ("system", "你是一个专业的文章摘要生成助手。请用简洁的语言总结以下文章的主要内容，突出关键信息。"),
             ("user", "{text}")
         ])
-        self.logger.info("提示模板初始化完成")
-        
-        # 初始化输出解析器
         self.output_parser = StrOutputParser()
         self.logger.info("NLP处理器初始化完成")
+
+    @property
+    def nlp(self):
+        if self._nlp is None:
+            import spacy
+            self.logger.info("按需懒加载 spaCy 中文模型...")
+            self._nlp = spacy.load("zh_core_web_sm")
+            self.logger.info("spaCy 中文模型加载完成")
+        return self._nlp
+
+    @property
+    def llm(self):
+        if self._llm is None:
+            from backend.nlp.openai_client import get_chat_llm_with_fallback
+            self.logger.info("按需懒加载 ChatGPT / LLM 客户端...")
+            self._llm = get_chat_llm_with_fallback()
+            self.logger.info("ChatGPT / LLM 初始化完成")
+        return self._llm
 
     def extract_entities(self, text: str) -> List[Dict[str, Any]]:
         """提取实体"""
