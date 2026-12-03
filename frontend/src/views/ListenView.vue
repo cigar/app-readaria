@@ -243,8 +243,8 @@ const onRefresh = async () => {
             >
               {{ playerStore.currentArticle ? $t('podcast.resume') : $t('listen.openPlayer') }}
             </van-button>
-            <van-button round plain class="soft-button" @click="router.push({ name: 'feed' })">
-              {{ $t('listen.addFromFeed') }}
+            <van-button round plain class="soft-button" @click="router.push({ name: 'curated-daily' })">
+              每日外刊精选
             </van-button>
           </div>
         </section>

@@ -728,6 +728,32 @@ const emptyStateDescription = computed(() => {
         </div>
       </template>
 
+      <!-- 核心学习入口：每日外刊精选 & 分级精读/生词本 -->
+      <div class="mvp-shortcuts">
+        <button
+          type="button"
+          class="shortcut-card"
+          @click="router.push({ name: 'curated-daily' })"
+        >
+          <span class="shortcut-icon">🌍</span>
+          <span class="shortcut-text">
+            <strong>每日外刊精选</strong>
+            <small>5 主题 · 连播精听</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          class="shortcut-card"
+          @click="router.push({ name: 'learning-hub' })"
+        >
+          <span class="shortcut-icon">✨</span>
+          <span class="shortcut-text">
+            <strong>分级精读 · 生词</strong>
+            <small>CEFR 测评 · 语法精讲</small>
+          </span>
+        </button>
+      </div>
+
       <!-- First podcast CTA for onboarding users -->
       <div v-if="showFirstPodcastCta" class="first-podcast-cta" @click="generateFirstPodcast">
         <div class="cta-content">
@@ -1004,6 +1030,68 @@ const emptyStateDescription = computed(() => {
   padding: 16px;
   border-radius: 18px;
   border: 1px solid var(--readaria-border);
+}
+
+.mvp-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  padding: 10px 12px 4px;
+}
+
+.shortcut-card {
+  min-height: 64px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  border: 1px solid var(--readaria-border);
+  background: rgba(255, 252, 248, 0.92);
+  box-shadow: 0 6px 18px rgba(64, 45, 31, 0.05);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.shortcut-card:active {
+  transform: scale(0.97);
+  background: var(--readaria-stone);
+}
+
+.shortcut-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--readaria-accent-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.shortcut-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.shortcut-text strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--readaria-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shortcut-text small {
+  font-size: 11px;
+  color: var(--readaria-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .feed-overview {
