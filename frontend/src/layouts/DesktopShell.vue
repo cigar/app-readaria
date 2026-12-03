@@ -75,7 +75,9 @@ onUnmounted(() => {
   flex: 1;
   min-width: 0;
   height: 100vh;
-  overflow: hidden;
+  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 /* 无桌面变体的移动视图：居中窄列。transform 使内部 fixed 定位（如 van-nav-bar）相对窄列生效 */
 .desktop-canvas {

@@ -276,4 +276,27 @@ const stopPlayer = () => {
   height: 100%;
   transition: width 0.25s linear;
 }
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .unified-floating-player {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(560px, calc(100vw - 32px));
+  }
+  .unified-floating-player:active {
+    transform: translateX(-50%) scale(0.99);
+  }
+}
+
+@media (min-width: 1024px) {
+  .unified-floating-player,
+  .unified-floating-player.no-tabbar {
+    left: auto;
+    right: 24px;
+    bottom: 24px;
+    width: 380px;
+    max-width: calc(100vw - 48px);
+  }
+}
 </style>

@@ -230,13 +230,13 @@ const router = createRouter({
       path: '/curated',
       name: 'curated-daily',
       component: () => import('@/views/CuratedDailyView.vue'),
-      meta: { title: '每日外刊精选', requiresAuth: true, hideTabbar: true }
+      meta: { title: '每日外刊精选', requiresAuth: true, hideTabbar: true, desktop: true }
     },
     {
       path: '/learning',
       name: 'learning-hub',
       component: () => import('@/views/LearningHubView.vue'),
-      meta: { title: '分级精读与生词本', requiresAuth: true, hideTabbar: true }
+      meta: { title: '分级精读与生词本', requiresAuth: true, hideTabbar: true, desktop: true }
     },
     ...(isDemoMode ? [{ path: '/demo', redirect: '/' }] : [])
     // Week 5 Cleanup (2025-11-20): WeChatConfigView route removed

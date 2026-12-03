@@ -118,8 +118,8 @@ onMounted(async () => {
       </router-view>
     </div>
 
-    <!-- 统一悬浮播放器（桌面端 v1 不做 TTS UI，隐藏悬浮球） -->
-    <UnifiedFloatingPlayer v-if="!isDesktop" />
+    <!-- 统一悬浮播放器（全端自适应：手机贴底居中 / 桌面右下悬浮胶囊） -->
+    <UnifiedFloatingPlayer />
 
     <van-dialog
       :show="showLegacyFallbackDialog"

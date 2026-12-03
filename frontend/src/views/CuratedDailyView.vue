@@ -1,11 +1,13 @@
 <template>
-  <div class="curated-daily-page">
-    <!-- 顶部导航栏：融入品牌暖纸色 -->
+  <div class="curated-daily-page" :class="{ 'is-desktop': isDesktop }">
+    <!-- 移动端顶部导航栏：融入品牌暖纸色 -->
     <van-nav-bar
+      v-if="!isDesktop"
       title="每日外刊精选"
       left-arrow
       fixed
       placeholder
+      safe-area-inset-top
       class="editorial-nav"
       @click-left="$router.back()"
     >
@@ -36,18 +38,36 @@
       </template>
     </van-nav-bar>
 
+    <!-- 桌面端宽屏页头 -->
+    <header v-else class="desktop-page-header">
+      <div>
+        <h1 class="desktop-page-title">每日外刊精选</h1>
+        <p class="desktop-page-sub">5 大外刊主题 · 每日 Top 10 · 播客级自然朗读与分级精读</p>
+      </div>
+      <button
+        type="button"
+        class="desktop-refresh-btn"
+        :disabled="refreshing"
+        @click="handleRefresh"
+      >
+        <van-loading v-if="refreshing" size="14" color="var(--readaria-navy)" />
+        <span>{{ refreshing ? '刷新中...' : '刷新今日精选' }}</span>
+      </button>
+    </header>
+
     <!-- 5 主题标签栏（主视觉统一暖陶色下划线） -->
-    <van-tabs
-      v-model:active="activeTopic"
-      sticky
-      :offset-top="46"
-      swipeable
-      color="#c75b39"
-      title-active-color="#172130"
-      title-inactive-color="rgba(23, 33, 48, 0.56)"
-      background="var(--readaria-paper)"
-      class="editorial-tabs"
-    >
+    <div class="curated-shell">
+      <van-tabs
+        v-model:active="activeTopic"
+        :sticky="!isDesktop"
+        :offset-top="stickyOffsetTop"
+        :swipeable="!isDesktop"
+        color="#c75b39"
+        title-active-color="#172130"
+        title-inactive-color="rgba(23, 33, 48, 0.56)"
+        background="var(--readaria-paper)"
+        class="editorial-tabs"
+      >
       <van-tab
         v-for="topic in topics"
         :key="topic.id"
@@ -170,16 +190,18 @@
         </van-pull-refresh>
       </van-tab>
     </van-tabs>
+    </div>
 
-    <!-- 发音人选择底部抽屉 -->
+    <!-- 发音人选择（手机底部抽屉 / 平板与桌面居中弹窗） -->
     <van-popup
       v-model:show="showVoiceSheet"
-      position="bottom"
+      :position="isMobile ? 'bottom' : 'center'"
       round
       safe-area-inset-bottom
+      :class="isMobile ? '' : 'responsive-center-popup'"
     >
       <div class="voice-sheet">
-        <div class="sheet-handle"></div>
+        <div v-if="isMobile" class="sheet-handle"></div>
         <div class="sheet-header">
           <h3>选择朗读发音人</h3>
           <van-icon name="cross" size="18" @click="showVoiceSheet = false" />
@@ -219,9 +241,15 @@ import {
   setServerPlaybackMode
 } from '@/api/learning'
 import { usePlayerStore } from '@/stores/playerStore'
+import { useBreakpoint } from '@/composables/useBreakpoint'
 
 const router = useRouter()
 const playerStore = usePlayerStore()
+const { isMobile, isDesktop } = useBreakpoint()
+const stickyOffsetTop = computed(() => {
+  const nav = typeof document !== 'undefined' ? document.querySelector('.curated-daily-page .van-nav-bar') : null
+  return nav ? Math.round(nav.getBoundingClientRect().height) : 46
+})
 
 const loading = ref(false)
 const refreshing = ref(false)
@@ -668,5 +696,111 @@ onMounted(loadData)
 @keyframes shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
+}
+
+.desktop-page-header {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 28px 24px 12px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.desktop-page-title {
+  margin: 0;
+  font-family: var(--readaria-serif);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--readaria-ink);
+}
+
+.desktop-page-sub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--readaria-muted);
+}
+
+.desktop-refresh-btn {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-surface);
+  color: var(--readaria-navy);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.curated-shell {
+  width: 100%;
+  margin: 0 auto;
+}
+
+.article-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.card-actions {
+  margin-top: auto;
+  flex-wrap: wrap;
+}
+
+/* 平板端（640px - 1023px）：居中双列卡片 */
+@media (min-width: 640px) {
+  .curated-shell {
+    max-width: 880px;
+    padding: 0 16px;
+  }
+
+  .article-list,
+  .skeleton-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    padding: 14px 14px 28px;
+  }
+
+  .voice-sheet {
+    min-width: 400px;
+    padding: 22px 24px 24px;
+  }
+}
+
+/* 桌面端（>= 1024px）：宽屏编辑级多列布局 */
+@media (min-width: 1024px) {
+  .curated-daily-page {
+    padding-bottom: 96px;
+  }
+
+  .curated-shell {
+    max-width: 1180px;
+    padding: 0 24px;
+  }
+
+  .article-list,
+  .skeleton-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    padding: 18px 0 28px;
+  }
+
+  .article-card:hover {
+    border-color: rgba(199, 91, 57, 0.35);
+    box-shadow: 0 10px 26px rgba(64, 45, 31, 0.08);
+    transform: translateY(-1px);
+  }
+}
+
+@media (min-width: 1360px) {
+  .article-list,
+  .skeleton-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 </style>

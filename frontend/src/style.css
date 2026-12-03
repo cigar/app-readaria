@@ -29,8 +29,15 @@
 html, body {
   width: 100%;
   height: 100%;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.responsive-center-popup {
+  border-radius: 20px !important;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(23, 33, 48, 0.22);
 }
 
 body {

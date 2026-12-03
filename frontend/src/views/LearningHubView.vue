@@ -1,38 +1,48 @@
 <template>
-  <div class="learning-hub-page">
+  <div class="learning-hub-page" :class="{ 'is-desktop': isDesktop }">
     <van-nav-bar
+      v-if="!isDesktop"
       title="分级精读与生词本"
       left-arrow
       fixed
       placeholder
+      safe-area-inset-top
       @click-left="$router.back()"
     />
 
-    <!-- 阅读等级卡 -->
-    <div class="section-card level-card">
+    <header v-else class="desktop-page-header">
       <div>
-        <div class="level-title">当前英语阅读等级</div>
-        <div class="level-badge">{{ profile.reading_level || 'B1' }}</div>
-        <div v-if="profile.score !== null" class="level-sub">
-          最近测评得分：{{ profile.score }} 分
-        </div>
+        <h1 class="desktop-page-title">分级精读与生词本</h1>
+        <p class="desktop-page-sub">按 CEFR 阅读等级自动标注超纲词 · AI 逐句语法精讲 · SM-2 间隔重复复习</p>
       </div>
-      <van-button round size="small" type="primary" class="level-btn" @click="openLevelTest">
-        {{ profile.score !== null ? '重新测评' : '开始等级测试' }}
-      </van-button>
-    </div>
+    </header>
 
-    <van-tabs
-      v-model:active="activeTab"
-      sticky
-      :offset-top="46"
-      swipeable
-      color="#c75b39"
-      title-active-color="#172130"
-      title-inactive-color="rgba(23, 33, 48, 0.56)"
-      background="var(--readaria-paper)"
-      class="editorial-tabs"
-    >
+    <div class="learning-shell">
+      <!-- 阅读等级卡 -->
+      <div class="section-card level-card">
+        <div>
+          <div class="level-title">当前英语阅读等级</div>
+          <div class="level-badge">{{ profile.reading_level || 'B1' }}</div>
+          <div v-if="profile.score !== null" class="level-sub">
+            最近测评得分：{{ profile.score }} 分
+          </div>
+        </div>
+        <van-button round size="small" type="primary" class="level-btn" @click="openLevelTest">
+          {{ profile.score !== null ? '重新测评' : '开始等级测试' }}
+        </van-button>
+      </div>
+
+      <van-tabs
+        v-model:active="activeTab"
+        :sticky="!isDesktop"
+        :offset-top="stickyOffsetTop"
+        :swipeable="!isDesktop"
+        color="#c75b39"
+        title-active-color="#172130"
+        title-inactive-color="rgba(23, 33, 48, 0.56)"
+        background="var(--readaria-paper)"
+        class="editorial-tabs"
+      >
       <!-- Tab 1: 文章分级精读与难点句解析 -->
       <van-tab v-if="articleId" title="文章精读" name="study">
         <div class="section-card">
@@ -110,17 +120,18 @@
         </div>
       </van-tab>
     </van-tabs>
+    </div>
 
-    <!-- 等级测试弹窗 -->
+    <!-- 等级测试弹窗（手机底部抽屉 / 平板与桌面居中对话框） -->
     <van-popup
       v-model:show="showTestPopup"
-      position="bottom"
+      :position="isMobile ? 'bottom' : 'center'"
       round
       safe-area-inset-bottom
-      class="sheet-popup"
+      :class="isMobile ? 'sheet-popup' : 'sheet-popup responsive-center-popup'"
     >
       <div class="sheet-wrap">
-        <div class="sheet-handle"></div>
+        <div v-if="isMobile" class="sheet-handle"></div>
         <div class="sheet-header">
           <h3>CEFR 英语阅读等级快测</h3>
           <van-icon name="cross" size="18" @click="showTestPopup = false" />
@@ -141,16 +152,16 @@
       </div>
     </van-popup>
 
-    <!-- 语法精讲弹窗 -->
+    <!-- 语法精讲弹窗（手机底部抽屉 / 平板与桌面居中对话框） -->
     <van-popup
       v-model:show="showAnalysisPopup"
-      position="bottom"
+      :position="isMobile ? 'bottom' : 'center'"
       round
       safe-area-inset-bottom
-      class="sheet-popup"
+      :class="isMobile ? 'sheet-popup' : 'sheet-popup responsive-center-popup'"
     >
       <div class="sheet-wrap">
-        <div class="sheet-handle"></div>
+        <div v-if="isMobile" class="sheet-handle"></div>
         <div class="sheet-header">
           <h3>✨ 句子语法与词汇精讲（{{ activeAnalysis?.reading_level }}）</h3>
           <van-icon name="cross" size="18" @click="showAnalysisPopup = false" />
@@ -188,6 +199,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { showToast } from 'vant'
+import { useBreakpoint } from '@/composables/useBreakpoint'
 import {
   addVocab,
   analyzeSentence,
@@ -200,6 +212,11 @@ import {
 } from '@/api/learning'
 
 const route = useRoute()
+const { isMobile, isDesktop } = useBreakpoint()
+const stickyOffsetTop = computed(() => {
+  const nav = typeof document !== 'undefined' ? document.querySelector('.learning-hub-page .van-nav-bar') : null
+  return nav ? Math.round(nav.getBoundingClientRect().height) : 46
+})
 const articleId = computed(() => (route.query.articleId ? Number(route.query.articleId) : null))
 const activeTab = ref(articleId.value ? 'study' : 'vocab')
 
@@ -619,5 +636,97 @@ onMounted(async () => {
   min-height: 46px;
   margin-top: 8px;
   flex-shrink: 0;
+}
+
+.desktop-page-header {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 28px 24px 8px;
+}
+
+.desktop-page-title {
+  margin: 0;
+  font-family: var(--readaria-serif);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--readaria-ink);
+}
+
+.desktop-page-sub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--readaria-muted);
+}
+
+.learning-shell {
+  width: 100%;
+  margin: 0 auto;
+}
+
+@media (min-width: 640px) {
+  .learning-shell {
+    max-width: 840px;
+    padding: 0 16px;
+  }
+
+  .vocab-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    padding: 12px 14px 28px;
+  }
+
+  .vocab-list .section-card {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .vocab-list .review-actions {
+    margin-top: auto;
+  }
+
+  .sheet-wrap {
+    width: min(600px, 90vw);
+    max-height: 80dvh;
+    padding: 22px 24px 24px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .learning-hub-page {
+    padding-bottom: 96px;
+  }
+
+  .learning-shell {
+    max-width: 1120px;
+    padding: 0 24px;
+  }
+
+  .sentence-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    padding: 8px 0 24px;
+  }
+
+  .sentence-card {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sentence-actions {
+    margin-top: auto;
+  }
+
+  .vocab-list {
+    padding: 12px 0 28px;
+  }
+}
+
+@media (min-width: 1360px) {
+  .vocab-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 </style>

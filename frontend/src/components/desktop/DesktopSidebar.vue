@@ -19,13 +19,17 @@ const { isDesktop } = useBreakpoint()
 const helpVisible = ref(false)
 
 const sections = [
-  { key: 'feeds', labelKey: 'desktop.navFeeds', routeName: 'feed', icon: '📖' },
-  { key: 'saved', labelKey: 'desktop.navSaved', routeName: 'saved', icon: '🔖' },
-  { key: 'manage', labelKey: 'desktop.navManage', routeName: 'feed-manage', icon: '⚙️' }
+  { key: 'feeds', labelKey: 'desktop.navFeeds', fallback: '订阅阅读', routeName: 'feed', icon: '📖' },
+  { key: 'curated', labelKey: '', fallback: '每日精选', routeName: 'curated-daily', icon: '🌍' },
+  { key: 'learning', labelKey: '', fallback: '分级精读', routeName: 'learning-hub', icon: '✨' },
+  { key: 'saved', labelKey: 'desktop.navSaved', fallback: '稍后阅读', routeName: 'saved', icon: '🔖' },
+  { key: 'manage', labelKey: 'desktop.navManage', fallback: '订阅管理', routeName: 'feed-manage', icon: '⚙️' }
 ]
 
 const activeSection = computed(() => {
   if (['feed', 'article-detail', 'feed-discover'].includes(route.name)) return 'feeds'
+  if (route.name === 'curated-daily') return 'curated'
+  if (route.name === 'learning-hub') return 'learning'
   if (route.name === 'saved') return 'saved'
   if (route.name === 'feed-manage') return 'manage'
   return null
@@ -90,7 +94,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
         @click="go(s.routeName, $event)"
       >
         <span class="sidebar-icon">{{ s.icon }}</span>
-        <span>{{ $t(s.labelKey) }}</span>
+        <span>{{ s.labelKey ? $t(s.labelKey) : s.fallback }}</span>
       </button>
     </nav>
     <div class="sidebar-feeds">
