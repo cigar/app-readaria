@@ -15,14 +15,14 @@ export default defineConfig({
   plugins: [
     vue(),
     VitePWA({
-      registerType: 'prompt',
+      registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'robots.txt', 'apple-touch-icon.png'],
       manifest: {
         name: 'Readaria - Your Feeds, Narrated',
         short_name: 'Readaria',
         description: 'RSS reader with AI summaries and text-to-speech. Turn your feeds into a daily brief.',
-        theme_color: '#1989fa',
-        background_color: '#ffffff',
+        theme_color: '#fbf7f0',
+        background_color: '#fbf7f0',
         display: 'standalone',
         orientation: 'portrait-primary',
         start_url: '/',
@@ -47,6 +47,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        skipWaiting: true,
+        clientsClaim: true,
         // 关键修复: 防止 navigateFallback 拦截 API 请求
         navigateFallbackDenylist: [/^\/api\//, /^\/user\//, /^\/articles\//],
         // 清理旧版本缓存，避免历史配置残留影响

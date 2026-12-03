@@ -1,53 +1,48 @@
 <template>
-  <div class="learning-hub-page" :class="{ 'is-desktop': isDesktop }">
+  <div class="learning-hub-page">
     <van-nav-bar
-      v-if="!isDesktop"
       title="分级精读与生词本"
       left-arrow
       fixed
       placeholder
-      safe-area-inset-top
       @click-left="$router.back()"
     />
 
-    <header v-else class="desktop-page-header">
+    <!-- 阅读等级卡 -->
+    <div class="section-card level-card">
       <div>
-        <h1 class="desktop-page-title">分级精读与生词本</h1>
-        <p class="desktop-page-sub">按 CEFR 阅读等级自动标注超纲词 · AI 逐句语法精讲 · SM-2 间隔重复复习</p>
-      </div>
-    </header>
-
-    <div class="learning-shell">
-      <!-- 阅读等级卡 -->
-      <div class="section-card level-card">
-        <div>
-          <div class="level-title">当前英语阅读等级</div>
-          <div class="level-badge">{{ profile.reading_level || 'B1' }}</div>
-          <div v-if="profile.score !== null" class="level-sub">
-            最近测评得分：{{ profile.score }} 分
-          </div>
+        <div class="level-title">当前英语阅读等级</div>
+        <div class="level-row">
+          <span class="level-badge">{{ profile.reading_level || 'B1' }}</span>
+          <span v-if="profile.score !== null" class="level-sub">
+            最近测评 {{ profile.score }} 分
+          </span>
         </div>
-        <van-button round size="small" type="primary" class="level-btn" @click="openLevelTest">
-          {{ profile.score !== null ? '重新测评' : '开始等级测试' }}
-        </van-button>
       </div>
+      <van-button round size="small" type="primary" class="level-btn" @click="openLevelTest">
+        {{ profile.score !== null ? '重新测评' : '开始等级测试' }}
+      </van-button>
+    </div>
 
-      <van-tabs
-        v-model:active="activeTab"
-        :sticky="!isDesktop"
-        :offset-top="stickyOffsetTop"
-        :swipeable="!isDesktop"
-        color="#c75b39"
-        title-active-color="#172130"
-        title-inactive-color="rgba(23, 33, 48, 0.56)"
-        background="var(--readaria-paper)"
-        class="editorial-tabs"
-      >
+    <van-tabs
+      v-model:active="activeTab"
+      sticky
+      :offset-top="46"
+      swipeable
+      color="#c75b39"
+      title-active-color="#172130"
+      title-inactive-color="rgba(23, 33, 48, 0.56)"
+      background="var(--readaria-paper)"
+      class="editorial-tabs"
+    >
       <!-- Tab 1: 文章分级精读与难点句解析 -->
       <van-tab v-if="articleId" title="文章精读" name="study">
-        <div class="section-card">
-          <div class="sub-title">
-            超纲生词推荐（高于 {{ highlights.reading_level || profile.reading_level }}）
+        <div v-if="highlights.highlighted_words?.length" class="section-card">
+          <div class="sub-head">
+            <span class="sub-title">
+              超纲生词推荐（高于 {{ highlights.reading_level || profile.reading_level }}）
+            </span>
+            <span class="sub-hint">点击收藏</span>
           </div>
           <div class="word-chips">
             <button
@@ -55,9 +50,12 @@
               :key="item.word"
               type="button"
               class="word-chip"
+              :class="{ saved: isWordSaved(item.word) }"
               @click="saveWord(item.word, item.cefr_level)"
             >
-              + {{ item.word }} <span class="chip-level">{{ item.cefr_level }}</span>
+              <span class="chip-mark">{{ isWordSaved(item.word) ? '✓' : '+' }}</span>
+              <span>{{ item.word }}</span>
+              <span class="chip-level">{{ item.cefr_level }}</span>
             </button>
           </div>
         </div>
@@ -78,9 +76,12 @@
               <button
                 type="button"
                 class="explain-btn"
+                :disabled="explainingIndex === idx"
                 @click="explainSentence(idx, sent)"
               >
-                ✨ 语法精讲
+                <van-loading v-if="explainingIndex === idx" size="14" color="var(--readaria-accent)" />
+                <span v-else>✨</span>
+                <span>{{ explainingIndex === idx ? '正在解析...' : '语法精讲' }}</span>
               </button>
             </div>
           </div>
@@ -120,21 +121,22 @@
         </div>
       </van-tab>
     </van-tabs>
-    </div>
 
-    <!-- 等级测试弹窗（手机底部抽屉 / 平板与桌面居中对话框） -->
+    <!-- 等级测试弹窗 -->
     <van-popup
       v-model:show="showTestPopup"
-      :position="isMobile ? 'bottom' : 'center'"
+      position="bottom"
       round
       safe-area-inset-bottom
-      :class="isMobile ? 'sheet-popup' : 'sheet-popup responsive-center-popup'"
+      class="sheet-popup"
     >
       <div class="sheet-wrap">
-        <div v-if="isMobile" class="sheet-handle"></div>
+        <div class="sheet-handle"></div>
         <div class="sheet-header">
           <h3>CEFR 英语阅读等级快测</h3>
-          <van-icon name="cross" size="18" @click="showTestPopup = false" />
+          <button type="button" class="sheet-close" aria-label="关闭" @click="showTestPopup = false">
+            <van-icon name="cross" size="18" />
+          </button>
         </div>
         <div class="sheet-body">
           <div v-for="(q, qIdx) in testQuestions" :key="q.id" class="question-block">
@@ -152,43 +154,88 @@
       </div>
     </van-popup>
 
-    <!-- 语法精讲弹窗（手机底部抽屉 / 平板与桌面居中对话框） -->
+    <!-- 语法精讲弹窗（结构化精读卡片） -->
     <van-popup
       v-model:show="showAnalysisPopup"
-      :position="isMobile ? 'bottom' : 'center'"
+      position="bottom"
       round
       safe-area-inset-bottom
-      :class="isMobile ? 'sheet-popup' : 'sheet-popup responsive-center-popup'"
+      class="sheet-popup"
     >
       <div class="sheet-wrap">
-        <div v-if="isMobile" class="sheet-handle"></div>
+        <div class="sheet-handle"></div>
         <div class="sheet-header">
-          <h3>✨ 句子语法与词汇精讲（{{ activeAnalysis?.reading_level }}）</h3>
-          <van-icon name="cross" size="18" @click="showAnalysisPopup = false" />
-        </div>
-        <div v-if="activeAnalysis?.analysis" class="sheet-body analysis-body">
-          <p><strong>译文：</strong>{{ activeAnalysis.analysis.translation_zh }}</p>
-          <p><strong>句法结构：</strong>{{ activeAnalysis.analysis.grammar_structure }}</p>
-          <div v-if="activeAnalysis.analysis.clause_breakdown?.length" class="analysis-section">
-            <strong>分句拆解：</strong>
-            <ul>
-              <li v-for="(c, i) in activeAnalysis.analysis.clause_breakdown" :key="i">{{ c }}</li>
-            </ul>
+          <div class="sheet-title-group">
+            <h3>语法与词汇精讲</h3>
+            <span v-if="activeAnalysis?.reading_level" class="sheet-level-pill">
+              {{ activeAnalysis.reading_level }}
+            </span>
           </div>
-          <div v-if="activeAnalysis.analysis.key_vocabulary?.length" class="analysis-section">
-            <strong>核心词汇（点击收藏）：</strong>
-            <div class="word-chips">
-              <button
+          <button type="button" class="sheet-close" aria-label="关闭" @click="showAnalysisPopup = false">
+            <van-icon name="cross" size="18" />
+          </button>
+        </div>
+
+        <div v-if="activeAnalysis?.analysis" class="sheet-body analysis-body">
+          <!-- 原句回显，方便对照 -->
+          <blockquote v-if="activeSentenceText" class="orig-sentence-quote">
+            {{ activeSentenceText }}
+          </blockquote>
+
+          <!-- 译文卡 -->
+          <section class="analysis-card analysis-card--tint">
+            <span class="analysis-kicker">中文译文</span>
+            <p class="analysis-translation">{{ activeAnalysis.analysis.translation_zh }}</p>
+          </section>
+
+          <!-- 句法结构 -->
+          <section class="analysis-card">
+            <span class="analysis-kicker">句法结构</span>
+            <p class="analysis-prose">{{ activeAnalysis.analysis.grammar_structure }}</p>
+          </section>
+
+          <!-- 分句拆解：编号步骤条 -->
+          <section v-if="activeAnalysis.analysis.clause_breakdown?.length" class="analysis-card">
+            <span class="analysis-kicker">分句拆解</span>
+            <ol class="clause-list">
+              <li
+                v-for="(c, i) in activeAnalysis.analysis.clause_breakdown"
+                :key="i"
+                class="clause-item"
+              >
+                <span class="clause-num">{{ String(i + 1).padStart(2, '0') }}</span>
+                <span class="clause-text">{{ c }}</span>
+              </li>
+            </ol>
+          </section>
+
+          <!-- 核心词汇：独立交互行（单词 + 等级 + 释义 + 一键收藏状态） -->
+          <section v-if="activeAnalysis.analysis.key_vocabulary?.length" class="analysis-card">
+            <span class="analysis-kicker">核心词汇</span>
+            <div class="vocab-rows">
+              <div
                 v-for="kw in activeAnalysis.analysis.key_vocabulary"
                 :key="kw.word"
-                type="button"
-                class="word-chip"
-                @click="saveWord(kw.word, kw.cefr_level, kw.meaning_zh)"
+                class="vocab-row"
               >
-                + {{ kw.word }} ({{ kw.cefr_level }}) {{ kw.meaning_zh }}
-              </button>
+                <div class="vocab-row-info">
+                  <div class="vocab-row-top">
+                    <strong class="vocab-row-word">{{ kw.word }}</strong>
+                    <span class="level-tag">{{ kw.cefr_level }}</span>
+                  </div>
+                  <span class="vocab-row-meaning">{{ kw.meaning_zh }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="vocab-save-btn"
+                  :class="{ saved: isWordSaved(kw.word) }"
+                  @click="saveWord(kw.word, kw.cefr_level, kw.meaning_zh, activeSentenceIndex, activeSentenceText)"
+                >
+                  {{ isWordSaved(kw.word) ? '✓ 已收藏' : '+ 收藏' }}
+                </button>
+              </div>
             </div>
-          </div>
+          </section>
         </div>
       </div>
     </van-popup>
@@ -199,7 +246,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { showToast } from 'vant'
-import { useBreakpoint } from '@/composables/useBreakpoint'
 import {
   addVocab,
   analyzeSentence,
@@ -212,11 +258,6 @@ import {
 } from '@/api/learning'
 
 const route = useRoute()
-const { isMobile, isDesktop } = useBreakpoint()
-const stickyOffsetTop = computed(() => {
-  const nav = typeof document !== 'undefined' ? document.querySelector('.learning-hub-page .van-nav-bar') : null
-  return nav ? Math.round(nav.getBoundingClientRect().height) : 46
-})
 const articleId = computed(() => (route.query.articleId ? Number(route.query.articleId) : null))
 const activeTab = ref(articleId.value ? 'study' : 'vocab')
 
@@ -224,6 +265,7 @@ const profile = ref({ reading_level: 'B1', score: null })
 const highlights = ref({ sentences: [], highlighted_words: [], hard_sentence_indices: [] })
 const vocabItems = ref([])
 const dueOnly = ref(false)
+const localSavedWords = ref(new Set())
 
 const showTestPopup = ref(false)
 const testQuestions = ref([])
@@ -231,8 +273,24 @@ const testAnswers = ref({})
 
 const showAnalysisPopup = ref(false)
 const activeAnalysis = ref(null)
+const activeSentenceText = ref('')
+const activeSentenceIndex = ref(null)
+const explainingIndex = ref(null)
 
 const hardSentenceSet = computed(() => new Set(highlights.value.hard_sentence_indices || []))
+
+const savedWordSet = computed(() => {
+  const set = new Set(localSavedWords.value)
+  for (const item of vocabItems.value) {
+    if (item?.word) set.add(String(item.word).toLowerCase())
+  }
+  return set
+})
+
+function isWordSaved(word) {
+  if (!word) return false
+  return savedWordSet.value.has(String(word).toLowerCase())
+}
 
 async function loadProfileAndStudy() {
   try {
@@ -281,19 +339,27 @@ async function finishLevelTest() {
 }
 
 async function saveWord(word, cefrLevel, defZh = null, sentenceIndex = null, contextSentence = null) {
-  await addVocab({
-    word,
-    cefr_level: cefrLevel,
-    definition_zh: defZh,
-    article_id: articleId.value,
-    sentence_index: sentenceIndex,
-    context_sentence: contextSentence
-  })
-  showToast(`已收藏生词：${word}`)
-  await loadVocab()
+  const key = String(word).toLowerCase()
+  localSavedWords.value = new Set([...localSavedWords.value, key])
+  try {
+    await addVocab({
+      word,
+      cefr_level: cefrLevel,
+      definition_zh: defZh,
+      article_id: articleId.value,
+      sentence_index: sentenceIndex,
+      context_sentence: contextSentence
+    })
+    showToast(`已收藏生词：${word}`)
+    await loadVocab()
+  } catch {
+    showToast('收藏失败，请重试')
+  }
 }
 
 async function explainSentence(index, sentenceText) {
+  if (explainingIndex.value !== null) return
+  explainingIndex.value = index
   try {
     const res = await analyzeSentence(articleId.value, {
       sentenceIndex: index,
@@ -301,9 +367,13 @@ async function explainSentence(index, sentenceText) {
       readingLevel: profile.value.reading_level
     })
     activeAnalysis.value = res?.data || res
+    activeSentenceText.value = sentenceText
+    activeSentenceIndex.value = index
     showAnalysisPopup.value = true
   } catch {
     showToast('句子精讲失败')
+  } finally {
+    explainingIndex.value = null
   }
 }
 
@@ -350,19 +420,27 @@ onMounted(async () => {
 .level-title {
   font-size: 12px;
   color: var(--readaria-muted);
+  margin-bottom: 2px;
+}
+
+.level-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
 }
 
 .level-badge {
   font-family: var(--readaria-serif);
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.15;
   color: var(--readaria-accent);
 }
 
 .level-sub {
   font-size: 12px;
   color: var(--readaria-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .level-btn {
@@ -371,11 +449,22 @@ onMounted(async () => {
   flex-shrink: 0;
 }
 
+.sub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
 .sub-title {
   font-size: 13px;
   font-weight: 600;
   color: var(--readaria-ink);
-  margin-bottom: 10px;
+}
+
+.sub-hint {
+  font-size: 11px;
+  color: var(--readaria-muted);
 }
 
 .word-chips {
@@ -388,20 +477,34 @@ onMounted(async () => {
   min-height: 36px;
   padding: 6px 12px;
   border-radius: 999px;
-  border: 1px solid rgba(199, 91, 57, 0.3);
-  background: rgba(199, 91, 57, 0.07);
+  border: 1px solid rgba(199, 91, 57, 0.28);
+  background: rgba(199, 91, 57, 0.06);
   color: var(--readaria-ink);
   font-size: 13px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  transition: transform 0.12s ease, background 0.15s ease;
+  gap: 5px;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.word-chip.saved {
+  background: rgba(27, 41, 58, 0.08);
+  border-color: rgba(27, 41, 58, 0.24);
+  color: var(--readaria-navy);
 }
 
 .word-chip:active {
   transform: scale(0.96);
-  background: rgba(199, 91, 57, 0.16);
+}
+
+.chip-mark {
+  font-weight: 700;
+  color: var(--readaria-accent);
+}
+
+.word-chip.saved .chip-mark {
+  color: var(--readaria-navy);
 }
 
 .chip-level {
@@ -420,8 +523,9 @@ onMounted(async () => {
 .sentence-card {
   background: var(--readaria-surface);
   border: 1px solid var(--readaria-border);
-  padding: 15px;
-  border-radius: 16px;
+  padding: 16px;
+  border-radius: 18px;
+  box-shadow: 0 4px 12px rgba(64, 45, 31, 0.03);
 }
 
 .sentence-card.is-hard {
@@ -451,10 +555,10 @@ onMounted(async () => {
 }
 
 .sentence-text {
-  margin: 8px 0 12px;
+  margin: 8px 0 14px;
   font-family: var(--readaria-serif);
   font-size: 16px;
-  line-height: 1.55;
+  line-height: 1.58;
   color: var(--readaria-ink);
 }
 
@@ -467,10 +571,19 @@ onMounted(async () => {
   color: var(--readaria-navy);
   font-size: 13px;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: transform 0.12s ease, background 0.15s ease;
 }
 
-.explain-btn:active {
+.explain-btn:active:not(:disabled) {
+  transform: scale(0.96);
   background: var(--readaria-stone);
+}
+
+.explain-btn:disabled {
+  opacity: 0.72;
 }
 
 .vocab-toolbar {
@@ -496,7 +609,7 @@ onMounted(async () => {
 }
 
 .level-tag {
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: var(--readaria-accent-soft);
   color: var(--readaria-accent);
@@ -563,19 +676,19 @@ onMounted(async () => {
 
 /* 底部抽屉 */
 .sheet-wrap {
-  max-height: 82dvh;
+  max-height: 85dvh;
   display: flex;
   flex-direction: column;
-  padding: 10px 18px 20px;
-  background: var(--readaria-surface);
+  padding: 10px 16px 20px;
+  background: var(--readaria-paper);
 }
 
 .sheet-handle {
   width: 36px;
   height: 4px;
   border-radius: 999px;
-  background: rgba(23, 33, 48, 0.16);
-  margin: 0 auto 12px;
+  background: rgba(23, 33, 48, 0.18);
+  margin: 0 auto 10px;
   flex-shrink: 0;
 }
 
@@ -584,37 +697,212 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--readaria-border);
+  margin-bottom: 12px;
   flex-shrink: 0;
+}
+
+.sheet-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .sheet-header h3 {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
   color: var(--readaria-ink);
+}
+
+.sheet-level-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--readaria-navy);
+  color: var(--readaria-paper);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sheet-close {
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(23, 33, 48, 0.05);
+  color: var(--readaria-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sheet-close:active {
+  background: rgba(23, 33, 48, 0.12);
 }
 
 .sheet-body {
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding-bottom: 12px;
+  padding-bottom: 8px;
 }
 
-.analysis-body p {
-  margin: 0 0 10px;
-  line-height: 1.6;
+.analysis-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.analysis-section {
-  margin-top: 12px;
+.orig-sentence-quote {
+  margin: 0;
+  padding: 12px 14px;
+  border-left: 3px solid var(--readaria-accent);
+  border-radius: 12px;
+  background: rgba(255, 250, 243, 0.9);
+  font-family: var(--readaria-serif);
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--readaria-ink);
 }
 
-.analysis-section ul {
-  margin: 6px 0 0;
-  padding-left: 18px;
-  line-height: 1.6;
+.analysis-card {
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--readaria-surface);
+  border: 1px solid var(--readaria-border);
+}
+
+.analysis-card--tint {
+  background: rgba(199, 91, 57, 0.07);
+  border-color: rgba(199, 91, 57, 0.18);
+}
+
+.analysis-kicker {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--readaria-accent);
+  margin-bottom: 6px;
+}
+
+.analysis-translation {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.65;
+  color: var(--readaria-ink);
+}
+
+.analysis-prose {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--readaria-ink);
+}
+
+.clause-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.clause-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--readaria-paper);
+}
+
+.clause-num {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--readaria-accent);
+  background: var(--readaria-accent-soft);
+  padding: 2px 6px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.clause-text {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--readaria-ink);
+}
+
+.vocab-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.vocab-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--readaria-paper);
+}
+
+.vocab-row-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vocab-row-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vocab-row-word {
+  font-family: var(--readaria-serif);
+  font-size: 15px;
+  color: var(--readaria-ink);
+}
+
+.vocab-row-meaning {
+  font-size: 13px;
+  color: var(--readaria-muted);
+}
+
+.vocab-save-btn {
+  min-height: 36px;
+  min-width: 72px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(199, 91, 57, 0.35);
+  background: var(--readaria-surface);
+  color: var(--readaria-accent);
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.vocab-save-btn.saved {
+  border-color: rgba(27, 41, 58, 0.2);
+  background: rgba(27, 41, 58, 0.08);
+  color: var(--readaria-navy);
+}
+
+.vocab-save-btn:active {
+  transform: scale(0.95);
 }
 
 .question-block {
@@ -636,97 +924,5 @@ onMounted(async () => {
   min-height: 46px;
   margin-top: 8px;
   flex-shrink: 0;
-}
-
-.desktop-page-header {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 28px 24px 8px;
-}
-
-.desktop-page-title {
-  margin: 0;
-  font-family: var(--readaria-serif);
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--readaria-ink);
-}
-
-.desktop-page-sub {
-  margin: 6px 0 0;
-  font-size: 13px;
-  color: var(--readaria-muted);
-}
-
-.learning-shell {
-  width: 100%;
-  margin: 0 auto;
-}
-
-@media (min-width: 640px) {
-  .learning-shell {
-    max-width: 840px;
-    padding: 0 16px;
-  }
-
-  .vocab-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
-    padding: 12px 14px 28px;
-  }
-
-  .vocab-list .section-card {
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .vocab-list .review-actions {
-    margin-top: auto;
-  }
-
-  .sheet-wrap {
-    width: min(600px, 90vw);
-    max-height: 80dvh;
-    padding: 22px 24px 24px;
-  }
-}
-
-@media (min-width: 1024px) {
-  .learning-hub-page {
-    padding-bottom: 96px;
-  }
-
-  .learning-shell {
-    max-width: 1120px;
-    padding: 0 24px;
-  }
-
-  .sentence-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-    padding: 8px 0 24px;
-  }
-
-  .sentence-card {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .sentence-actions {
-    margin-top: auto;
-  }
-
-  .vocab-list {
-    padding: 12px 0 28px;
-  }
-}
-
-@media (min-width: 1360px) {
-  .vocab-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 </style>
