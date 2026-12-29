@@ -83,6 +83,37 @@
                 <span v-else>✨</span>
                 <span>{{ explainingIndex === idx ? '正在解析...' : '语法精讲' }}</span>
               </button>
+
+              <button
+                type="button"
+                class="explain-btn shadow-btn"
+                :class="{ recording: recordingIndex === idx }"
+                :disabled="scoringIndex === idx"
+                @click="toggleShadowing(idx, sent)"
+              >
+                <van-loading v-if="scoringIndex === idx" size="14" color="var(--readaria-accent)" />
+                <span v-else>{{ recordingIndex === idx ? '⏹️' : '🎤' }}</span>
+                <span>
+                  {{ scoringIndex === idx ? '评分中...' : recordingIndex === idx ? '停止并打分' : '跟读打分' }}
+                </span>
+              </button>
+            </div>
+
+            <div v-if="shadowingResults[idx]" class="shadow-result">
+              <div class="shadow-score-row">
+                <span class="shadow-score-badge">匹配度 {{ shadowingResults[idx].accuracy_score }}%</span>
+                <span class="shadow-feedback">{{ shadowingResults[idx].feedback_zh }}</span>
+              </div>
+              <div class="shadow-words">
+                <span
+                  v-for="(w, wi) in shadowingResults[idx].word_results"
+                  :key="wi"
+                  class="shadow-word"
+                  :class="w.status"
+                >
+                  {{ w.word }}
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -116,6 +147,78 @@
               <button type="button" class="review-btn ok" @click="submitReview(item.id, 5)">
                 已掌握
               </button>
+            </div>
+          </div>
+        </div>
+      </van-tab>
+
+      <!-- Tab 3: AI 语义搜索 & 拍照识图导入 (ciga-embedding + ciga-rerank + ciga-vision) -->
+      <van-tab title="AI 搜 & 拍照" name="studio">
+        <div class="section-card studio-card">
+          <div class="sub-title">🔍 跨语言语义搜索（搜中文找英文外刊与生词）</div>
+          <div class="semantic-search-row">
+            <input
+              v-model="semanticQuery"
+              type="text"
+              class="semantic-input"
+              placeholder="例如：芯片出口限制、美联储利率、AI 机器人..."
+              @keyup.enter="runSemanticSearch"
+            />
+            <button
+              type="button"
+              class="explain-btn semantic-btn"
+              :disabled="searchingSemantic || !semanticQuery.trim()"
+              @click="runSemanticSearch"
+            >
+              {{ searchingSemantic ? '检索中...' : '语义搜索' }}
+            </button>
+          </div>
+          <div v-if="semanticResults.length" class="semantic-results">
+            <div v-for="item in semanticResults" :key="`${item.type}-${item.id}`" class="semantic-item">
+              <div class="semantic-item-head">
+                <span class="level-tag">{{ item.type === 'article' ? '外刊' : '生词' }}</span>
+                <span class="semantic-source">{{ item.source }}</span>
+                <span v-if="item.relevance_score" class="semantic-score">
+                  相关度 {{ Math.round(item.relevance_score * 100) }}%
+                </span>
+              </div>
+              <strong class="semantic-title">{{ item.title }}</strong>
+              <p v-if="item.summary" class="semantic-summary">{{ item.summary }}</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-card studio-card">
+          <div class="sub-title">📸 拍照 / 截图一键转精读与双人播客（Qwen4 VLM）</div>
+          <label class="vision-upload-label">
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              class="vision-file-input"
+              @change="handleVisionUpload"
+            />
+            <span>{{ visionLoading ? '正在识图提取英文正文...' : '选择照片 / 拍摄英文书页或截图' }}</span>
+          </label>
+
+          <div v-if="visionResult" class="vision-result">
+            <h4 class="vision-title">{{ visionResult.title }}</h4>
+            <p v-if="visionResult.summary_zh" class="vision-summary">{{ visionResult.summary_zh }}</p>
+            <div class="vision-actions">
+              <button
+                type="button"
+                class="explain-btn"
+                :disabled="visionDialogueLoading"
+                @click="playVisionDialogue"
+              >
+                {{ visionDialogueLoading ? '正在生成双人播客...' : '🎙️ 生成双人播客收听' }}
+              </button>
+            </div>
+            <audio v-if="visionDialogueUrl" :src="visionDialogueUrl" controls autoplay class="bilingual-audio" />
+            <div class="vision-sentences">
+              <p v-for="(s, i) in visionResult.sentences" :key="i" class="vision-sent">
+                <strong>#{{ i + 1 }}</strong> {{ s }}
+              </p>
             </div>
           </div>
         </div>
@@ -181,6 +284,27 @@
           <blockquote v-if="activeSentenceText" class="orig-sentence-quote">
             {{ activeSentenceText }}
           </blockquote>
+
+          <!-- 闭眼双语精讲音频（Qwen3-TTS 中英混读） -->
+          <div class="bilingual-lesson-bar">
+            <button
+              type="button"
+              class="explain-btn bilingual-btn"
+              :disabled="bilingualLoading"
+              @click="playBilingualLesson"
+            >
+              <van-loading v-if="bilingualLoading" size="14" color="var(--readaria-accent)" />
+              <span v-else>🔊</span>
+              <span>{{ bilingualLoading ? '正在合成双语精讲...' : '闭眼听中英双语精讲' }}</span>
+            </button>
+            <audio
+              v-if="bilingualAudioUrl"
+              :src="bilingualAudioUrl"
+              controls
+              autoplay
+              class="bilingual-audio"
+            />
+          </div>
 
           <!-- 译文卡 -->
           <section class="analysis-card analysis-card--tint">
@@ -256,6 +380,13 @@ import {
   reviewVocab,
   submitLevelTest
 } from '@/api/learning'
+import {
+  fetchBilingualLessonAudio,
+  generateDialoguePodcast,
+  scoreShadowing,
+  semanticSearch,
+  visionImportImage
+} from '@/api/omlx'
 
 const route = useRoute()
 const articleId = computed(() => (route.query.articleId ? Number(route.query.articleId) : null))
@@ -276,6 +407,25 @@ const activeAnalysis = ref(null)
 const activeSentenceText = ref('')
 const activeSentenceIndex = ref(null)
 const explainingIndex = ref(null)
+
+// oMLX Studio state (Shadowing ASR, Bilingual TTS, Semantic Search, Vision OCR)
+const recordingIndex = ref(null)
+const scoringIndex = ref(null)
+const shadowingResults = ref({})
+let mediaRecorder = null
+let recordedChunks = []
+
+const bilingualLoading = ref(false)
+const bilingualAudioUrl = ref('')
+
+const semanticQuery = ref('')
+const searchingSemantic = ref(false)
+const semanticResults = ref([])
+
+const visionLoading = ref(false)
+const visionResult = ref(null)
+const visionDialogueLoading = ref(false)
+const visionDialogueUrl = ref('')
 
 const hardSentenceSet = computed(() => new Set(highlights.value.hard_sentence_indices || []))
 
@@ -360,6 +510,7 @@ async function saveWord(word, cefrLevel, defZh = null, sentenceIndex = null, con
 async function explainSentence(index, sentenceText) {
   if (explainingIndex.value !== null) return
   explainingIndex.value = index
+  bilingualAudioUrl.value = ''
   try {
     const res = await analyzeSentence(articleId.value, {
       sentenceIndex: index,
@@ -374,6 +525,113 @@ async function explainSentence(index, sentenceText) {
     showToast('句子精讲失败')
   } finally {
     explainingIndex.value = null
+  }
+}
+
+async function toggleShadowing(index, referenceText) {
+  if (recordingIndex.value === index && mediaRecorder) {
+    mediaRecorder.stop()
+    recordingIndex.value = null
+    return
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    showToast('当前浏览器不支持麦克风录音')
+    return
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    recordedChunks = []
+    mediaRecorder = new MediaRecorder(stream)
+    mediaRecorder.ondataavailable = (e) => {
+      if (e.data.size > 0) recordedChunks.push(e.data)
+    }
+    mediaRecorder.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop())
+      const blob = new Blob(recordedChunks, { type: 'audio/webm' })
+      scoringIndex.value = index
+      try {
+        const res = await scoreShadowing(blob, referenceText)
+        shadowingResults.value = { ...shadowingResults.value, [index]: res?.data || res }
+      } catch (err) {
+        showToast(err?.response?.data?.detail || '跟读评分失败，请重试')
+      } finally {
+        scoringIndex.value = null
+      }
+    }
+    mediaRecorder.start()
+    recordingIndex.value = index
+  } catch {
+    showToast('无法访问麦克风，请检查浏览器权限')
+  }
+}
+
+async function playBilingualLesson() {
+  if (!activeSentenceText.value || bilingualLoading.value) return
+  bilingualLoading.value = true
+  try {
+    const blob = await fetchBilingualLessonAudio({
+      sentence: activeSentenceText.value,
+      translation_zh: activeAnalysis.value?.analysis?.translation_zh || '',
+      grammar_structure: activeAnalysis.value?.analysis?.grammar_structure || '',
+      voice: 'serena'
+    })
+    if (bilingualAudioUrl.value) URL.revokeObjectURL(bilingualAudioUrl.value)
+    bilingualAudioUrl.value = URL.createObjectURL(blob instanceof Blob ? blob : new Blob([blob], { type: 'audio/mpeg' }))
+  } catch (err) {
+    showToast(err?.response?.data?.detail || '双语精讲语音生成失败')
+  } finally {
+    bilingualLoading.value = false
+  }
+}
+
+async function runSemanticSearch() {
+  const q = semanticQuery.value.trim()
+  if (!q || searchingSemantic.value) return
+  searchingSemantic.value = true
+  try {
+    const res = await semanticSearch(q, 10)
+    const data = res?.data || res
+    semanticResults.value = data?.results || []
+    if (!semanticResults.value.length) showToast('未找到相关内容')
+  } catch {
+    showToast('语义搜索失败，请稍后重试')
+  } finally {
+    searchingSemantic.value = false
+  }
+}
+
+async function handleVisionUpload(ev) {
+  const file = ev.target?.files?.[0]
+  if (!file) return
+  visionLoading.value = true
+  visionDialogueUrl.value = ''
+  try {
+    const res = await visionImportImage(file)
+    visionResult.value = res?.data || res
+    showToast('识图提取成功')
+  } catch (err) {
+    showToast(err?.response?.data?.detail || '识图提取失败，请重试')
+  } finally {
+    visionLoading.value = false
+    if (ev.target) ev.target.value = ''
+  }
+}
+
+async function playVisionDialogue() {
+  if (!visionResult.value?.english_text || visionDialogueLoading.value) return
+  visionDialogueLoading.value = true
+  try {
+    const res = await generateDialoguePodcast({
+      title: visionResult.value.title,
+      text: visionResult.value.english_text,
+      reading_level: profile.value.reading_level || 'B2'
+    })
+    const data = res?.data || res
+    visionDialogueUrl.value = data?.audio_url || ''
+  } catch {
+    showToast('双人播客生成失败')
+  } finally {
+    visionDialogueLoading.value = false
   }
 }
 
@@ -924,5 +1182,203 @@ onMounted(async () => {
   min-height: 46px;
   margin-top: 8px;
   flex-shrink: 0;
+}
+
+.sentence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shadow-btn.recording {
+  border-color: #d64545;
+  background: rgba(214, 69, 69, 0.1);
+  color: #b83232;
+}
+
+.shadow-result {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--readaria-paper);
+  border: 1px solid var(--readaria-border);
+}
+
+.shadow-score-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.shadow-score-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--readaria-accent-soft);
+  color: var(--readaria-accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.shadow-feedback {
+  font-size: 12px;
+  color: var(--readaria-muted);
+}
+
+.shadow-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shadow-word {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.shadow-word.correct {
+  background: rgba(16, 185, 129, 0.14);
+  color: #065f46;
+}
+
+.shadow-word.missed,
+.shadow-word.substituted {
+  background: rgba(214, 69, 69, 0.14);
+  color: #991b1b;
+  text-decoration: underline wavy;
+}
+
+.bilingual-lesson-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.bilingual-audio {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.studio-card {
+  margin: 12px 14px;
+}
+
+.semantic-search-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.semantic-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--readaria-border);
+  background: #fff;
+  color: var(--readaria-ink);
+  font-size: 14px;
+}
+
+.semantic-results {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.semantic-item {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--readaria-paper);
+  border: 1px solid var(--readaria-border);
+}
+
+.semantic-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--readaria-muted);
+  margin-bottom: 4px;
+}
+
+.semantic-score {
+  margin-left: auto;
+  color: var(--readaria-accent);
+  font-weight: 600;
+}
+
+.semantic-title {
+  display: block;
+  font-family: var(--readaria-serif);
+  font-size: 15px;
+  color: var(--readaria-ink);
+  margin-bottom: 4px;
+}
+
+.semantic-summary {
+  margin: 0;
+  font-size: 13px;
+  color: var(--readaria-muted);
+  line-height: 1.5;
+}
+
+.vision-upload-label {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 1.5px dashed rgba(199, 91, 57, 0.45);
+  background: rgba(199, 91, 57, 0.05);
+  color: var(--readaria-accent);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vision-file-input {
+  display: none;
+}
+
+.vision-result {
+  margin-top: 14px;
+}
+
+.vision-title {
+  margin: 0 0 6px;
+  font-family: var(--readaria-serif);
+  font-size: 17px;
+  color: var(--readaria-ink);
+}
+
+.vision-summary {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--readaria-muted);
+}
+
+.vision-sentences {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vision-sent {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--readaria-paper);
+  font-size: 14px;
+  line-height: 1.5;
 }
 </style>

@@ -184,6 +184,16 @@
                 >
                   分级精读 / 生词
                 </button>
+
+                <button
+                  type="button"
+                  class="action-secondary dialogue-btn"
+                  :disabled="dialogueLoadingId === article.id"
+                  @click="handleOpenDialogue(article)"
+                >
+                  <van-loading v-if="dialogueLoadingId === article.id" size="13" color="var(--readaria-accent)" />
+                  <span v-else>🎙️ 双人播客</span>
+                </button>
               </div>
             </article>
           </div>
@@ -226,6 +236,44 @@
         </div>
       </div>
     </van-popup>
+
+    <!-- NotebookLM 风格双人播客弹窗 -->
+    <van-popup
+      v-model:show="showDialogueSheet"
+      :position="isMobile ? 'bottom' : 'center'"
+      round
+      safe-area-inset-bottom
+      :class="isMobile ? '' : 'responsive-center-popup'"
+    >
+      <div class="dialogue-sheet">
+        <div v-if="isMobile" class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3>🎙️ {{ activeDialogue?.podcast_title || 'NotebookLM 双人播客' }}</h3>
+          <van-icon name="cross" size="18" @click="showDialogueSheet = false" />
+        </div>
+        <div v-if="activeDialogue" class="dialogue-body">
+          <audio
+            v-if="activeDialogue.audio_url"
+            :src="activeDialogue.audio_url"
+            controls
+            autoplay
+            class="dialogue-audio"
+          />
+          <div class="dialogue-turns">
+            <div
+              v-for="turn in activeDialogue.turns"
+              :key="turn.index"
+              class="dialogue-turn"
+              :class="turn.speaker"
+            >
+              <span class="turn-speaker">{{ turn.speaker === 'jack' ? 'Jack' : 'Rose' }}</span>
+              <p class="turn-en">{{ turn.text }}</p>
+              <p v-if="turn.translation_zh" class="turn-zh">{{ turn.translation_zh }}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -240,6 +288,7 @@ import {
   refreshDailyCurated,
   setServerPlaybackMode
 } from '@/api/learning'
+import { generateDialoguePodcast } from '@/api/omlx'
 import { usePlayerStore } from '@/stores/playerStore'
 import { useBreakpoint } from '@/composables/useBreakpoint'
 
@@ -255,6 +304,9 @@ const loading = ref(false)
 const refreshing = ref(false)
 const pullRefreshing = ref(false)
 const showVoiceSheet = ref(false)
+const showDialogueSheet = ref(false)
+const dialogueLoadingId = ref(null)
+const activeDialogue = ref(null)
 const activeTopic = ref('tech')
 const topics = ref([
   { id: 'tech', name_zh: '科技', name_en: 'Technology' },
@@ -364,6 +416,23 @@ async function playAllInTopic() {
 
 function openStudy(articleId) {
   router.push({ name: 'learning-hub', query: { articleId } })
+}
+
+async function handleOpenDialogue(article) {
+  dialogueLoadingId.value = article.id
+  try {
+    const res = await generateDialoguePodcast({
+      article_id: article.id,
+      title: article.title,
+      reading_level: 'B2'
+    })
+    activeDialogue.value = res
+    showDialogueSheet.value = true
+  } catch (err) {
+    showToast(err?.response?.data?.detail || '双人播客生成失败，请稍后重试')
+  } finally {
+    dialogueLoadingId.value = null
+  }
 }
 
 onMounted(loadData)
@@ -794,6 +863,84 @@ onMounted(loadData)
     border-color: rgba(199, 91, 57, 0.35);
     box-shadow: 0 10px 26px rgba(64, 45, 31, 0.08);
     transform: translateY(-1px);
+  }
+}
+
+.dialogue-btn {
+  border-color: rgba(199, 91, 57, 0.35);
+  color: var(--readaria-accent);
+}
+
+.dialogue-sheet {
+  max-height: 82dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 20px 22px;
+  background: var(--readaria-surface);
+}
+
+.dialogue-body {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dialogue-audio {
+  width: 100%;
+  border-radius: 12px;
+}
+
+.dialogue-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dialogue-turn {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid var(--readaria-border);
+}
+
+.dialogue-turn.rose {
+  border-left: 3px solid var(--readaria-accent);
+}
+
+.dialogue-turn.jack {
+  border-left: 3px solid var(--readaria-navy);
+}
+
+.turn-speaker {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--readaria-accent);
+  margin-bottom: 4px;
+}
+
+.turn-en {
+  margin: 0 0 4px;
+  font-family: var(--readaria-serif);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--readaria-ink);
+}
+
+.turn-zh {
+  margin: 0;
+  font-size: 13px;
+  color: var(--readaria-muted);
+  line-height: 1.5;
+}
+
+@media (min-width: 640px) {
+  .dialogue-sheet {
+    width: min(620px, 90vw);
+    padding: 22px 24px 24px;
   }
 }
 

@@ -1,0 +1,460 @@
+"""Unified oMLX Studio Service:
+1. NotebookLM-style Two-Host Dialogue Podcast (ciga-chat + Kokoro/ciga-tts + ffmpeg)
+2. Shadowing / Read-Aloud Pronunciation Scoring (ciga-asr + word diff)
+3. Bilingual Eyes-Closed Audio Lesson (ciga-tts Qwen3-TTS)
+4. Cross-Lingual Semantic Search & Curated Deduplication (ciga-embedding + ciga-rerank)
+5. Photo / Screenshot OCR to Study Article (ciga-vision VLM)
+"""
+
+import base64
+import difflib
+import hashlib
+import logging
+import math
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
+
+
+def _omlx_base_and_key() -> Tuple[str, str]:
+    from core.config.settings import settings
+
+    base = (getattr(settings, "openai_base_url", "") or "").strip().rstrip("/")
+    key = (getattr(settings, "openai_api_key", "") or "").strip()
+    return base, key
+
+
+def _normalize_word(w: str) -> str:
+    return re.sub(r"[^a-z0-9']", "", (w or "").lower())
+
+
+def compute_shadowing_diff(reference_text: str, spoken_text: str) -> Dict[str, Any]:
+    """Compute word-level alignment and accuracy score (0-100) between reference and ASR transcript."""
+    ref_raw = [t for t in re.split(r"\s+", (reference_text or "").strip()) if t]
+    hyp_raw = [t for t in re.split(r"\s+", (spoken_text or "").strip()) if t]
+
+    ref_norm = [_normalize_word(w) for w in ref_raw]
+    hyp_norm = [_normalize_word(w) for w in hyp_raw]
+
+    matcher = difflib.SequenceMatcher(None, ref_norm, hyp_norm)
+    word_results: List[Dict[str, Any]] = []
+    correct_count = 0
+
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for k in range(i1, i2):
+                correct_count += 1
+                word_results.append({"word": ref_raw[k], "status": "correct", "spoken": hyp_raw[j1 + (k - i1)]})
+        elif tag == "replace":
+            span = max(i2 - i1, j2 - j1)
+            for offset in range(i2 - i1):
+                spoken_tok = hyp_raw[j1 + offset] if (j1 + offset) < j2 else ""
+                word_results.append({"word": ref_raw[i1 + offset], "status": "substituted", "spoken": spoken_tok})
+        elif tag == "delete":
+            for k in range(i1, i2):
+                word_results.append({"word": ref_raw[k], "status": "missed", "spoken": ""})
+
+    total = max(len(ref_raw), 1)
+    accuracy = round((correct_count / total) * 100)
+    missed = [r["word"] for r in word_results if r["status"] in ("missed", "substituted")]
+
+    if accuracy >= 92:
+        feedback = "发音非常清晰准确！可以尝试提高一点语速，模仿母语者的连读与重音节奏。"
+    elif accuracy >= 75:
+        sample = "、".join(missed[:4])
+        feedback = f"整体不错（{accuracy}%），建议重点重读以下词：{sample}。"
+    else:
+        sample = "、".join(missed[:5])
+        feedback = f"识别匹配度 {accuracy}%，建议先听原声慢速跟读，重点留意：{sample}。"
+
+    return {
+        "transcript": spoken_text.strip(),
+        "accuracy_score": accuracy,
+        "correct_words": correct_count,
+        "total_words": len(ref_raw),
+        "word_results": word_results,
+        "feedback_zh": feedback,
+    }
+
+
+def _cosine_sim(a: List[float], b: List[float]) -> float:
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    if na == 0 or nb == 0:
+        return 0.0
+    return dot / (na * nb)
+
+
+class OMLXStudioService:
+    """Orchestrates oMLX multi-model capabilities with safe fallbacks and disk caching."""
+
+    def __init__(self, speech_service: Any = None):
+        self.speech_service = speech_service
+        self.dialogue_dir = Path("audio_cache/dialogue")
+        self.bilingual_dir = Path("audio_cache/bilingual")
+        self.dialogue_dir.mkdir(parents=True, exist_ok=True)
+        self.bilingual_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. NotebookLM-style Two-Host Dialogue Podcast
+    async def generate_dialogue_podcast(
+        self,
+        *,
+        title: str,
+        text: str,
+        reading_level: str = "B2",
+    ) -> Dict[str, Any]:
+        cleaned_text = re.sub(r"\s+", " ", (text or "")).strip()[:4500]
+        if not cleaned_text:
+            raise ValueError("Article text is empty")
+
+        cache_key = hashlib.sha256(f"dlg_v1:{reading_level}:{title}:{cleaned_text[:1000]}".encode("utf-8")).hexdigest()[:24]
+        audio_file = self.dialogue_dir / f"{cache_key}.mp3"
+        meta_file = self.dialogue_dir / f"{cache_key}.json"
+
+        if audio_file.exists() and meta_file.exists() and audio_file.stat().st_size > 1000:
+            import json
+            cached = json.loads(meta_file.read_text(encoding="utf-8"))
+            cached["cached"] = True
+            return cached
+
+        prompt = (
+            f"You are creating a lively NotebookLM-style English learning podcast for a {reading_level} CEFR Chinese learner.\n"
+            f'Article title: "{title}"\n'
+            f'Article content: "{cleaned_text}"\n'
+            "Write a natural, engaging 8-turn conversation between two hosts: Jack (curious American male host) and Rose (insightful American female co-host).\n"
+            "Rules:\n"
+            "- Alternate speakers naturally (jack / rose), keep each turn 1-2 crisp spoken sentences (18-35 words).\n"
+            "- Explain key ideas clearly and naturally spotlight 2-3 useful words/phrases.\n"
+            'Return ONLY valid JSON with keys: podcast_title (string), turns (array of objects with keys: speaker ("jack" or "rose"), text (English spoken line), translation_zh (Simplified Chinese translation)).'
+        )
+        from backend.nlp.openai_client import call_llm_json
+
+        parsed = call_llm_json(prompt, max_tokens=1800, temperature=0.45)
+        if not parsed or not isinstance(parsed.get("turns"), list) or not parsed["turns"]:
+            raise RuntimeError("Failed to generate dialogue script")
+
+        turns = []
+        for idx, t in enumerate(parsed["turns"][:12]):
+            spk = str(t.get("speaker") or ("jack" if idx % 2 == 0 else "rose")).strip().lower()
+            if spk not in ("jack", "rose"):
+                spk = "jack" if idx % 2 == 0 else "rose"
+            line = str(t.get("text") or "").strip()
+            zh = str(t.get("translation_zh") or "").strip()
+            if line:
+                turns.append({"index": len(turns), "speaker": spk, "text": line, "translation_zh": zh})
+
+        if not turns:
+            raise RuntimeError("Dialogue script contained no valid turns")
+
+        # Synthesize each turn with distinct Jack/Rose voices and concatenate via ffmpeg
+        turn_bytes: List[bytes] = []
+        for turn in turns:
+            audio_chunk = await self._synthesize_turn(turn["text"], turn["speaker"])
+            turn_bytes.append(audio_chunk)
+
+        merged_mp3 = self._concat_mp3_chunks(turn_bytes)
+        audio_file.write_bytes(merged_mp3)
+
+        import json
+        result = {
+            "cache_key": cache_key,
+            "podcast_title": parsed.get("podcast_title") or f"{title} · 双人播客",
+            "reading_level": reading_level,
+            "audio_url": f"/api/v1/omlx/dialogue-audio/{cache_key}",
+            "turns": turns,
+            "cached": False,
+        }
+        meta_file.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        return result
+
+    async def _synthesize_turn(self, text: str, speaker: str) -> bytes:
+        if self.speech_service is not None:
+            try:
+                data = await self.speech_service.synthesize(text=text, voice=speaker, lang="en", use_cache=False)
+                if data and len(data) > 300:
+                    return data
+            except Exception as exc:
+                logger.warning("Primary speech_service failed for dialogue turn, trying ciga-tts: %s", exc)
+        ciga_voice = "ryan" if speaker == "jack" else "serena"
+        return await self.synthesize_ciga_tts(text=text, voice=ciga_voice)
+
+    @staticmethod
+    def _concat_mp3_chunks(chunks: List[bytes]) -> bytes:
+        if len(chunks) == 1:
+            return chunks[0]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            list_path = Path(tmpdir) / "concat.txt"
+            out_path = Path(tmpdir) / "merged.mp3"
+            lines = []
+            for idx, data in enumerate(chunks):
+                p = Path(tmpdir) / f"part_{idx:03d}.mp3"
+                p.write_bytes(data)
+                lines.append(f"file '{p.as_posix()}'")
+            list_path.write_text("\n".join(lines), encoding="utf-8")
+            proc = subprocess.run(
+                [
+                    "ffmpeg", "-y", "-f", "concat", "-safe", "0",
+                    "-i", str(list_path),
+                    "-acodec", "libmp3lame", "-b:a", "128k",
+                    str(out_path),
+                ],
+                capture_output=True,
+                timeout=60,
+            )
+            if proc.returncode == 0 and out_path.exists():
+                return out_path.read_bytes()
+        return b"".join(chunks)
+
+    # 2. Shadowing / Read-Aloud Scoring via ciga-asr
+    async def score_shadowing(
+        self,
+        *,
+        audio_bytes: bytes,
+        filename: str,
+        content_type: str,
+        reference_text: str,
+    ) -> Dict[str, Any]:
+        base, key = _omlx_base_and_key()
+        if not base or not key:
+            raise RuntimeError("oMLX endpoint not configured")
+
+        # Convert webm/m4a/ogg to 16kHz wav if needed for maximum ASR reliability
+        import httpx
+
+        wav_bytes = self._ensure_wav_for_asr(audio_bytes, filename)
+        async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5.0, read=35.0, write=15.0, pool=5.0)) as client:
+            resp = await client.post(
+                f"{base}/audio/transcriptions",
+                headers={"Authorization": f"Bearer {key}"},
+                data={"model": "ciga-asr"},
+                files={"file": ("recording.wav", wav_bytes, "audio/wav")},
+            )
+        if resp.status_code != 200:
+            raise RuntimeError(f"ciga-asr failed ({resp.status_code}): {resp.text[:200]}")
+
+        data = resp.json()
+        transcript = str(data.get("text") or "").strip()
+        return compute_shadowing_diff(reference_text, transcript)
+
+    @staticmethod
+    def _ensure_wav_for_asr(audio_bytes: bytes, filename: str) -> bytes:
+        if filename.lower().endswith(".wav") and audio_bytes[:4] == b"RIFF":
+            return audio_bytes
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ext = Path(filename).suffix or ".webm"
+            in_path = Path(tmpdir) / f"in{ext}"
+            out_path = Path(tmpdir) / "out.wav"
+            in_path.write_bytes(audio_bytes)
+            proc = subprocess.run(
+                ["ffmpeg", "-y", "-i", str(in_path), "-ar", "16000", "-ac", "1", str(out_path)],
+                capture_output=True,
+                timeout=20,
+            )
+            if proc.returncode == 0 and out_path.exists():
+                return out_path.read_bytes()
+        return audio_bytes
+
+    # 3. Bilingual Eyes-Closed Audio Lesson via ciga-tts (Qwen3-TTS)
+    async def synthesize_ciga_tts(self, *, text: str, voice: str = "serena") -> bytes:
+        base, key = _omlx_base_and_key()
+        if not base or not key:
+            raise RuntimeError("oMLX endpoint not configured")
+
+        cache_key = hashlib.sha256(f"ciga_tts:{voice}:{text}".encode("utf-8")).hexdigest()
+        cache_file = self.bilingual_dir / f"{cache_key}.mp3"
+        if cache_file.exists() and cache_file.stat().st_size > 500:
+            return cache_file.read_bytes()
+
+        import httpx
+
+        async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5.0, read=45.0, write=15.0, pool=5.0)) as client:
+            resp = await client.post(
+                f"{base}/audio/speech",
+                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                json={
+                    "model": "ciga-tts",
+                    "input": text[:1500],
+                    "voice": voice,
+                    "response_format": "mp3",
+                },
+            )
+        if resp.status_code != 200 or len(resp.content) < 300:
+            raise RuntimeError(f"ciga-tts failed ({resp.status_code}): {resp.text[:200]}")
+
+        cache_file.write_bytes(resp.content)
+        return resp.content
+
+    async def synthesize_bilingual_lesson(
+        self,
+        *,
+        sentence: str,
+        translation_zh: str = "",
+        grammar_structure: str = "",
+        voice: str = "serena",
+    ) -> bytes:
+        parts = [f"英文原句：{sentence.strip()}"]
+        if translation_zh.strip():
+            parts.append(f"中文意思是：{translation_zh.strip()}")
+        if grammar_structure.strip():
+            parts.append(f"语法要点：{grammar_structure.strip()[:260]}")
+        script = " ".join(parts)
+        return await self.synthesize_ciga_tts(text=script, voice=voice)
+
+    # 4. Cross-Lingual Semantic Search & Deduplication via ciga-embedding + ciga-rerank
+    async def get_embeddings(self, texts: List[str]) -> Optional[List[List[float]]]:
+        base, key = _omlx_base_and_key()
+        if not base or not key or not texts:
+            return None
+        import httpx
+
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(connect=4.0, read=25.0, write=10.0, pool=5.0)) as client:
+                resp = await client.post(
+                    f"{base}/embeddings",
+                    headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                    json={"model": "ciga-embedding", "input": [t[:1000] for t in texts]},
+                )
+            if resp.status_code == 200:
+                items = resp.json().get("data") or []
+                return [item["embedding"] for item in items]
+        except Exception as exc:
+            logger.warning("ciga-embedding unavailable: %s", exc)
+        return None
+
+    async def semantic_rerank(
+        self,
+        *,
+        query: str,
+        documents: List[Dict[str, Any]],
+        top_k: int = 10,
+    ) -> List[Dict[str, Any]]:
+        base, key = _omlx_base_and_key()
+        if not documents:
+            return []
+        if not base or not key:
+            return documents[:top_k]
+
+        # Pre-filter with ciga-embedding if > 40 documents
+        candidates = documents
+        if len(documents) > 40:
+            doc_texts = [d["search_text"] for d in documents]
+            embs = await self.get_embeddings([query] + doc_texts)
+            if embs and len(embs) == len(documents) + 1:
+                q_vec = embs[0]
+                scored = [
+                    (_cosine_sim(q_vec, embs[i + 1]), documents[i])
+                    for i in range(len(documents))
+                ]
+                scored.sort(key=lambda x: x[0], reverse=True)
+                candidates = [item for _, item in scored[:30]]
+
+        import httpx
+
+        # Precision rerank with ciga-rerank
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(connect=4.0, read=20.0, write=10.0, pool=5.0)) as client:
+                resp = await client.post(
+                    f"{base}/rerank",
+                    headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                    json={
+                        "model": "ciga-rerank",
+                        "query": query,
+                        "documents": [c["search_text"][:800] for c in candidates],
+                    },
+                )
+            if resp.status_code == 200:
+                results = resp.json().get("results") or []
+                ranked: List[Dict[str, Any]] = []
+                for item in results:
+                    idx = item.get("index")
+                    score = float(item.get("relevance_score") or 0.0)
+                    if idx is not None and 0 <= idx < len(candidates):
+                        doc = dict(candidates[idx])
+                        doc.pop("search_text", None)
+                        doc["relevance_score"] = round(score, 4)
+                        ranked.append(doc)
+                ranked.sort(key=lambda x: x["relevance_score"], reverse=True)
+                return ranked[:top_k]
+        except Exception as exc:
+            logger.warning("ciga-rerank unavailable, returning unranked candidates: %s", exc)
+
+        fallback = []
+        for c in candidates[:top_k]:
+            d = dict(c)
+            d.pop("search_text", None)
+            d["relevance_score"] = 0.0
+            fallback.append(d)
+        return fallback
+
+    # 5. Photo / Screenshot OCR to Study Article via ciga-vision
+    async def extract_text_from_image(
+        self,
+        *,
+        image_bytes: bytes,
+        mime_type: str = "image/jpeg",
+    ) -> Dict[str, Any]:
+        base, key = _omlx_base_and_key()
+        if not base or not key:
+            raise RuntimeError("oMLX endpoint not configured")
+
+        b64 = base64.b64encode(image_bytes).decode("ascii")
+        data_url = f"data:{mime_type};base64,{b64}"
+        prompt = (
+            "Extract all readable English article/book/post text from this image cleanly (fix line breaks, ignore UI chrome/page numbers).\n"
+            "Return ONLY valid JSON with keys:\n"
+            "- title (string: concise English title)\n"
+            "- english_text (string: clean extracted English prose)\n"
+            "- summary_zh (string: 1-2 sentence Simplified Chinese summary)\n"
+            "- sentences (array of strings: clean English sentences split for intensive study)"
+        )
+        import httpx
+        from backend.nlp.openai_client import parse_llm_json
+
+        async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5.0, read=45.0, write=20.0, pool=5.0)) as client:
+            resp = await client.post(
+                f"{base}/chat/completions",
+                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                json={
+                    "model": "ciga-vision",
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": prompt},
+                                {"type": "image_url", "image_url": {"url": data_url}},
+                            ],
+                        }
+                    ],
+                    "temperature": 0.1,
+                    "max_tokens": 1800,
+                    "chat_template_kwargs": {"enable_thinking": False},
+                },
+            )
+        if resp.status_code != 200:
+            raise RuntimeError(f"ciga-vision failed ({resp.status_code}): {resp.text[:200]}")
+
+        content = (
+            ((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        ).strip()
+        parsed = parse_llm_json(content)
+        if not parsed or not str(parsed.get("english_text") or "").strip():
+            raise RuntimeError("未能从图片中提取到有效英文内容")
+
+        english_text = str(parsed.get("english_text") or "").strip()
+        sentences = parsed.get("sentences")
+        if not isinstance(sentences, list) or not sentences:
+            sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", english_text) if s.strip()]
+
+        return {
+            "title": str(parsed.get("title") or "拍照精读导入").strip(),
+            "english_text": english_text,
+            "summary_zh": str(parsed.get("summary_zh") or "").strip(),
+            "sentences": [str(s).strip() for s in sentences if str(s).strip()],
+        }

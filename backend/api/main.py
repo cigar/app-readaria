@@ -4374,6 +4374,7 @@ async def create_experience_podcast(
 from backend.api.routes.curated import create_curated_router
 from backend.api.routes.tts_sync import create_tts_sync_router
 from backend.api.routes.learning import create_learning_router
+from backend.api.routes.omlx_studio import create_omlx_studio_router
 
 try:
     _sync_speech_service = get_speech_service(settings)
@@ -4399,6 +4400,13 @@ app.include_router(
         db_manager=db_manager,
         get_current_user=get_current_user,
         openai_client=getattr(nlp_processor, "openai_client", None),
+    )
+)
+app.include_router(
+    create_omlx_studio_router(
+        db_manager=db_manager,
+        speech_service=_sync_speech_service,
+        get_current_user=get_current_user,
     )
 )
 
