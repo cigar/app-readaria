@@ -116,40 +116,9 @@ def create_learning_router(
             except Exception:
                 pass
 
-        base_url = (getattr(_app_settings, "openai_base_url", "") or "").strip().rstrip("/")
-        api_key = (getattr(_app_settings, "openai_api_key", "") or "").strip()
-        model_name = (
-            getattr(_app_settings, "openai_model", "") or "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
-        ).strip()
-        if not base_url or not api_key:
-            return None
+        from backend.nlp.openai_client import call_llm_json
 
-        endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
-        try:
-            with httpx.Client(timeout=25.0) as client:
-                resp = client.post(
-                    endpoint,
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                        "User-Agent": "Mozilla/5.0 Readaria/1.0",
-                    },
-                    json={
-                        "model": model_name,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "temperature": 0.2,
-                        "max_tokens": max_tokens,
-                    },
-                )
-            if resp.status_code == 200:
-                body = resp.json()
-                content = (
-                    ((body.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-                ).strip()
-                return engine._parse_llm_json(content)
-        except Exception:
-            return None
-        return None
+        return call_llm_json(prompt, max_tokens=max_tokens, temperature=0.2)
 
     def _cache_put(key: str, val: Dict[str, Any]) -> None:
         if len(ai_cache) >= AI_CACHE_MAX_SIZE:
@@ -320,7 +289,7 @@ def create_learning_router(
             f"- structure (string: Chinese explanation of subject-verb-object and clause structure tailored for {level} level)\n"
             '- phrases (array of objects with keys "text" and "note" in Chinese for 2-4 key idioms/phrases or hard words)'
         )
-        parsed = _call_llm_json(prompt, max_tokens=750)
+        parsed = _call_llm_json(prompt, max_tokens=1000)
         if not parsed:
             raise HTTPException(status_code=503, detail="AI sentence analysis service unavailable")
         _cache_put(cache_key, parsed)
@@ -347,7 +316,7 @@ def create_learning_router(
             f'Return ONLY valid JSON with a single key "translations" whose value is an array of exactly {len(sentences)} Chinese strings in the exact same order.\n'
             f"Sentences:\n{numbered}"
         )
-        parsed = _call_llm_json(prompt, max_tokens=1400)
+        parsed = _call_llm_json(prompt, max_tokens=1800)
         if not parsed or not isinstance(parsed.get("translations"), list):
             raise HTTPException(status_code=503, detail="AI translation service unavailable")
         result = {"translations": parsed["translations"]}

@@ -488,41 +488,13 @@ class LearningEngine:
             except Exception as exc:
                 logger.warning("Injected openai_client analysis failed: %s", exc)
 
-        # 2. Directly call configured OpenAI-compatible free LLM (e.g. Cloudflare Workers AI Llama 3.3 / Ollama)
+        # 2. Unified oMLX / OpenAI-compatible JSON call with automatic cloud fallback
         try:
-            import httpx
-            from core.config.settings import settings as _app_settings
+            from backend.nlp.openai_client import call_llm_json
 
-            base_url = (getattr(_app_settings, "openai_base_url", "") or "").strip().rstrip("/")
-            api_key = (getattr(_app_settings, "openai_api_key", "") or "").strip()
-            model_name = (getattr(_app_settings, "openai_model", "") or "@cf/meta/llama-3.3-70b-instruct-fp8-fast").strip()
-            if base_url and api_key:
-                endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
-                with httpx.Client(timeout=25.0) as client:
-                    resp = client.post(
-                        endpoint,
-                        headers={
-                            "Authorization": f"Bearer {api_key}",
-                            "Content-Type": "application/json",
-                            "User-Agent": "Mozilla/5.0 Readaria/1.0",
-                        },
-                        json={
-                            "model": model_name,
-                            "messages": [{"role": "user", "content": prompt}],
-                            "temperature": 0.2,
-                            "max_tokens": 900,
-                        },
-                    )
-                if resp.status_code == 200:
-                    body = resp.json()
-                    content = (
-                        ((body.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-                    ).strip()
-                    parsed = self._parse_llm_json(content)
-                    if parsed:
-                        return parsed, True
-                else:
-                    logger.warning("Direct LLM HTTP %s: %s", resp.status_code, resp.text[:200])
+            parsed = call_llm_json(prompt, max_tokens=1200, temperature=0.2)
+            if parsed:
+                return parsed, True
         except Exception as exc:
             logger.warning("Direct LLM sentence analysis failed, using rule-based fallback: %s", exc)
 
@@ -554,21 +526,6 @@ class LearningEngine:
 
     @staticmethod
     def _parse_llm_json(content: str) -> Optional[Dict[str, Any]]:
-        if not content:
-            return None
-        cleaned = content.strip()
-        if cleaned.startswith("```"):
-            cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-            cleaned = re.sub(r"\s*```$", "", cleaned).strip()
-        try:
-            parsed = json.loads(cleaned)
-            return parsed if isinstance(parsed, dict) else None
-        except Exception:
-            match = re.search(r"\{.*\}", cleaned, re.DOTALL)
-            if match:
-                try:
-                    parsed = json.loads(match.group(0))
-                    return parsed if isinstance(parsed, dict) else None
-                except Exception:
-                    return None
-            return None
+        from backend.nlp.openai_client import parse_llm_json
+
+        return parse_llm_json(content)
