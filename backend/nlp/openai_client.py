@@ -101,7 +101,7 @@ def get_primary_client() -> OpenAI:
     return OpenAI(
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
-        timeout=httpx.Timeout(connect=5.0, read=60.0, write=15.0, pool=5.0),
+        timeout=60.0,
     )
 
 
@@ -111,7 +111,7 @@ def get_fallback_client() -> Optional[OpenAI]:
     return OpenAI(
         api_key=settings.openrouter_api_key,
         base_url=settings.openrouter_base_url,
-        timeout=httpx.Timeout(connect=8.0, read=45.0, write=15.0, pool=5.0),
+        timeout=45.0,
     )
 
 
