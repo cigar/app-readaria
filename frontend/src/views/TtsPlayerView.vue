@@ -32,10 +32,45 @@
       </button>
     </header>
 
-    <!-- 主体内容区：单屏自适应布局，无需滚动 -->
+    <!-- 主体内容区：支持「封面声波 / 同步字幕」一键切换 -->
     <main class="player-body">
+      <div class="view-mode-switch">
+        <button
+          type="button"
+          class="view-pill"
+          :class="{ active: !showTranscriptView }"
+          @click="showTranscriptView = false"
+        >
+          封面
+        </button>
+        <button
+          type="button"
+          class="view-pill"
+          :class="{ active: showTranscriptView }"
+          @click="showTranscriptView = true"
+        >
+          同步字幕 ({{ transcriptSentences.length }})
+        </button>
+      </div>
+
+      <!-- 同步字幕视图（类 Apple Music 歌词页：实时高亮 + 点击跳播） -->
+      <div v-if="showTranscriptView" class="transcript-panel">
+        <p v-if="transcriptSentences.length === 0" class="transcript-empty">暂无可显示的同步字幕</p>
+        <div
+          v-for="(sent, idx) in transcriptSentences"
+          :key="idx"
+          :id="`player-sent-${idx}`"
+          class="transcript-line"
+          :class="{ active: idx === activeTranscriptIndex }"
+          @click="seekToSentence(idx)"
+        >
+          <span class="transcript-idx">{{ idx + 1 }}</span>
+          <span>{{ sent }}</span>
+        </div>
+      </div>
+
       <!-- 封面 / 声波 / 加载态 -->
-      <div class="cover-section">
+      <div v-else class="cover-section" @click="showTranscriptView = true">
         <div v-if="playerStore.isLoadingAudio" class="cover-card loading-cover">
           <van-loading type="spinner" size="40" color="#c75b39" />
           <p class="loading-text">{{ $t('tts.generating') }}</p>
@@ -159,11 +194,21 @@
       </div>
     </main>
 
-    <!-- 底部工具栏：倍速 / 播放模式 / 原文阅读 / 播放列表 -->
+    <!-- 底部工具栏：倍速 / -5s 精听 / 睡眠定时 / 播放模式 / 播放列表 -->
     <footer class="utility-dock">
       <button type="button" class="dock-item" @click="showSpeedSheet = true">
         <span class="dock-badge">{{ formatRate(playerStore.playbackRate) }}</span>
         <span class="dock-label">{{ $t('tts.speed') }}</span>
+      </button>
+
+      <button type="button" class="dock-item" :disabled="playerStore.isLoadingAudio" @click="skipBackwardMicro">
+        <span class="dock-badge">-5s</span>
+        <span class="dock-label">轻回听</span>
+      </button>
+
+      <button type="button" class="dock-item" @click="cycleSleepTimer">
+        <span class="dock-badge">{{ sleepLabel }}</span>
+        <span class="dock-label">定时</span>
       </button>
 
       <button type="button" class="dock-item" @click="cycleMode">
@@ -174,19 +219,6 @@
           <path d="M21 13v2a4 4 0 0 1-4 4H3" />
         </svg>
         <span class="dock-label">{{ playModeLabel }}</span>
-      </button>
-
-      <button
-        type="button"
-        class="dock-item"
-        :disabled="!canOpenArticle"
-        @click="openArticle"
-      >
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-          <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-        </svg>
-        <span class="dock-label">{{ $t('player.openArticle') }}</span>
       </button>
 
       <button type="button" class="dock-item" @click="showPlaylist = true">
@@ -277,7 +309,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { showToast } from 'vant'
@@ -285,16 +317,20 @@ import { useArticleStore } from '@/stores/articleStore'
 import { usePlayerStore } from '@/stores/playerStore'
 import { useFeedStore } from '@/stores/feedStore'
 import { resolveSourceName } from '@/utils/sourceName'
+import { useSleepTimer } from '@/composables/useSleepTimer'
+import { activateAudioSource, updateMediaSession, updateMediaSessionPosition } from '@/composables/useAudioCoordinator'
 
 const router = useRouter()
 const articleStore = useArticleStore()
 const playerStore = usePlayerStore()
 const feedStore = useFeedStore()
 const { t } = useI18n()
+const { sleepLabel, cycleSleepTimer } = useSleepTimer(playerStore)
 
-const speedOptions = [0.75, 1.0, 1.25, 1.5, 2.0]
+const speedOptions = [0.75, 0.85, 1.0, 1.25, 1.5, 2.0]
 const showPlaylist = ref(false)
 const showSpeedSheet = ref(false)
+const showTranscriptView = ref(false)
 
 // 确保订阅列表已加载，用于 source 名称映射
 onMounted(async () => {
@@ -352,7 +388,74 @@ const goBack = () => {
   router.back()
 }
 
+const transcriptSentences = computed(() => {
+  const raw = (currentArticle.value?.content || currentArticle.value?.summary || currentArticle.value?.title || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!raw) return []
+  return raw
+    .split(/(?<=[.!?。！？])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+})
+
+const activeTranscriptIndex = computed(() => {
+  const list = transcriptSentences.value
+  if (!list.length) return 0
+  const ratio = Math.min(0.999, Math.max(0, (playerStore.progress || 0) / 100))
+  return Math.floor(ratio * list.length)
+})
+
+watch(activeTranscriptIndex, (idx) => {
+  if (showTranscriptView.value) {
+    document.getElementById(`player-sent-${idx}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+})
+
+watch(
+  () => [currentArticle.value?.title, isActivelyPlaying.value],
+  () => {
+    if (!currentArticle.value) return
+    updateMediaSession({
+      title: currentArticle.value.title || 'BlinkCast',
+      artist: getSourceName(currentArticle.value.source),
+      playbackState: isActivelyPlaying.value ? 'playing' : 'paused',
+      onPlay: () => {
+        if (playerStore.isPaused) playerStore.togglePlayPause()
+      },
+      onPause: () => {
+        if (!playerStore.isPaused) playerStore.togglePlayPause()
+      },
+      onSeekBackward: () => playerStore.skipBackward(10),
+      onSeekForward: () => playerStore.skipForward(10),
+      onPrev: () => playerStore.playPrevious(),
+      onNext: () => playerStore.playNext()
+    })
+  },
+  { immediate: true }
+)
+
+watch(
+  () => [playerStore.currentTime, playerStore.totalTime, playerStore.playbackRate],
+  () => {
+    updateMediaSessionPosition({
+      duration: playerStore.totalTime,
+      position: playerStore.currentTime,
+      playbackRate: playerStore.playbackRate
+    })
+  }
+)
+
+const seekToSentence = (idx) => {
+  const list = transcriptSentences.value
+  if (!list.length || !Number.isFinite(playerStore.totalTime) || playerStore.totalTime <= 0) return
+  const targetSec = (idx / list.length) * playerStore.totalTime
+  playerStore.seekTo(targetSec)
+}
+
 const togglePlay = () => {
+  if (playerStore.isPaused) activateAudioSource('article')
   playerStore.togglePlayPause()
 }
 
@@ -362,6 +465,10 @@ const skipForward = () => {
 
 const skipBackward = () => {
   playerStore.skipBackward(15)
+}
+
+const skipBackwardMicro = () => {
+  playerStore.skipBackward(5)
 }
 
 const selectSpeed = (rate) => {
@@ -912,5 +1019,85 @@ const onSeek = (value) => {
 @keyframes pulseBar {
   0%, 100% { opacity: 0.48; transform: scaleY(0.84); }
   50% { opacity: 1; transform: scaleY(1.08); }
+}
+
+.view-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--readaria-stone);
+  margin: 0 auto 12px;
+}
+
+.view-pill {
+  height: 30px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--readaria-muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.view-pill.active {
+  background: var(--readaria-surface);
+  color: var(--readaria-ink);
+  box-shadow: 0 2px 8px rgba(23, 33, 48, 0.08);
+}
+
+.transcript-panel {
+  width: 100%;
+  max-width: 560px;
+  height: clamp(200px, 34dvh, 320px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px;
+  margin: 0 auto 12px;
+  border-radius: 18px;
+  background: var(--readaria-surface);
+  border: 1px solid var(--readaria-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.transcript-empty {
+  text-align: center;
+  color: var(--readaria-muted);
+  font-size: 13px;
+  margin: auto 0;
+}
+
+.transcript-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-family: var(--readaria-serif);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--readaria-muted);
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.transcript-line.active {
+  background: var(--readaria-accent-soft);
+  color: var(--readaria-ink);
+  font-weight: 600;
+}
+
+.transcript-idx {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--readaria-accent);
+  min-width: 18px;
+  margin-top: 3px;
 }
 </style>

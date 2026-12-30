@@ -286,9 +286,9 @@
       </div>
     </van-popup>
 
-    <!-- NotebookLM 风格双人播客弹窗 -->
+    <!-- NotebookLM 风格双人播客弹窗（收起后自动后台继续播放） -->
     <van-popup
-      v-model:show="showDialogueSheet"
+      v-model:show="dialogueStore.isSheetOpen"
       :position="isMobile ? 'bottom' : 'center'"
       round
       safe-area-inset-bottom
@@ -297,34 +297,47 @@
       <div class="dialogue-sheet">
         <div v-if="isMobile" class="sheet-handle"></div>
         <div class="sheet-header">
-          <h3>🎙️ {{ activeDialogue?.podcast_title || 'NotebookLM 双人播客' }}</h3>
-          <van-icon name="cross" size="18" @click="showDialogueSheet = false" />
+          <h3>🎙️ {{ dialogueStore.activeDialogue?.podcast_title || 'NotebookLM 双人播客' }}</h3>
+          <van-icon name="cross" size="18" @click="dialogueStore.isSheetOpen = false" />
         </div>
-        <div v-if="activeDialogue" class="dialogue-body">
-          <audio
-            ref="dialogueAudioRef"
-            :src="currentDialogueAudioSrc"
-            controls
-            autoplay
-            class="dialogue-audio"
-            @timeupdate="onDialogueTimeUpdate"
-            @ended="onDialogueAudioEnded"
-          />
+        <div v-if="dialogueStore.activeDialogue" class="dialogue-body">
+          <!-- 自定义播控栏（支持 -5s / 播放暂停 / 倍速 / 最小化后台继续播） -->
+          <div class="dialogue-controls-bar">
+            <button type="button" class="dlg-ctrl-btn" @click="dialogueStore.seekRelative(-5)">-5s</button>
+            <button
+              type="button"
+              class="dlg-ctrl-play"
+              :disabled="dialogueStore.isLoading"
+              @click="dialogueStore.togglePlayPause()"
+            >
+              <van-loading v-if="dialogueStore.isLoading" size="16" color="#fbf7f0" />
+              <span v-else>{{ dialogueStore.isPlaying ? '暂停' : '继续播放' }}</span>
+            </button>
+            <button type="button" class="dlg-ctrl-btn" @click="dialogueStore.cycleSpeed()">
+              {{ dialogueStore.playbackRate }}x
+            </button>
+            <button type="button" class="dlg-ctrl-btn" @click="dialogueStore.isSheetOpen = false">
+              后台播
+            </button>
+          </div>
+          <div class="dlg-progress-track">
+            <div class="dlg-progress-fill" :style="{ width: `${dialogueStore.progress}%` }"></div>
+          </div>
           <p class="dialogue-hint">
-            {{ isTurnStreaming ? '⚡ 2 秒流式边合成边播中 · 点任意对话可立即跳播' : '点任意对话可直接跳播 · 播放时自动高亮跟读' }}
+            {{ dialogueStore.isTurnStreaming ? '⚡ 2 秒流式边合成边播 · 点任意对话可立即跳播' : '点任意对话可立即跳播 · 收起弹窗可后台边听边逛' }}
           </p>
           <div class="dialogue-turns">
             <div
-              v-for="turn in activeDialogue.turns"
+              v-for="turn in dialogueStore.activeDialogue.turns"
               :key="turn.index"
               :id="`dlg-turn-${turn.index}`"
               class="dialogue-turn"
-              :class="[turn.speaker, { 'is-speaking': activeTurnIndex === turn.index }]"
-              @click="seekDialogueTurn(turn)"
+              :class="[turn.speaker, { 'is-speaking': dialogueStore.activeTurnIndex === turn.index }]"
+              @click="dialogueStore.seekToTurn(turn)"
             >
               <div class="turn-head">
                 <span class="turn-speaker">{{ turn.speaker === 'jack' ? 'Jack' : 'Rose' }}</span>
-                <span v-if="activeTurnIndex === turn.index" class="turn-live">正在朗读</span>
+                <span v-if="dialogueStore.activeTurnIndex === turn.index" class="turn-live">正在朗读</span>
               </div>
               <p class="turn-en">{{ turn.text }}</p>
               <p v-if="turn.translation_zh" class="turn-zh">{{ turn.translation_zh }}</p>
@@ -363,7 +376,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import {
@@ -381,16 +394,21 @@ import {
   generateMorningBriefing,
   getMorningBriefing,
   getStudyStats,
-  recordStudyActivity,
-  speakSentenceAudio
+  recordStudyActivity
 } from '@/api/omlx'
 import { usePlayerStore } from '@/stores/playerStore'
+import { useDialoguePlayerStore } from '@/stores/dialoguePlayerStore'
+import { activateAudioSource, registerAudioSource } from '@/composables/useAudioCoordinator'
 import { useBreakpoint } from '@/composables/useBreakpoint'
 import { useThemeMode } from '@/composables/useThemeMode'
 import { useSleepTimer } from '@/composables/useSleepTimer'
 
 const router = useRouter()
 const playerStore = usePlayerStore()
+const dialogueStore = useDialoguePlayerStore()
+registerAudioSource('article', () => {
+  if (playerStore.isPlaying) playerStore.togglePlayPause()
+})
 const { isMobile, isDesktop } = useBreakpoint()
 const { themeLabel, cycleTheme } = useThemeMode()
 const { sleepLabel, cycleSleepTimer } = useSleepTimer(playerStore)
@@ -512,75 +530,50 @@ async function handlePlayArticle(article) {
     playerStore.togglePlayPause()
     return
   }
+  activateAudioSource('article')
   try {
     await prepareArticleTTS(article.id, playerStore.selectedVoiceId)
   } catch {
     // Fallback to playerStore local/standard TTS pipeline
   }
   await playerStore.playArticle(article)
+  recordStudyActivity('listen', 1).catch(() => {})
 }
 
 async function playAllInTopic() {
   if (!currentArticles.value.length) return
+  activateAudioSource('article')
   playerStore.setPlayMode('sequential')
   await playerStore.playFromList(currentArticles.value, 0)
+  recordStudyActivity('listen', 1).catch(() => {})
 }
 
 function openStudy(articleId) {
   router.push({ name: 'learning-hub', query: { articleId } })
 }
 
-function clearTurnAudioCache() {
-  for (const url of turnAudioCache.values()) {
-    URL.revokeObjectURL(url)
+watch(
+  () => dialogueStore.activeTurnIndex,
+  (idx) => {
+    if (dialogueStore.isSheetOpen) {
+      document.getElementById(`dlg-turn-${idx}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
   }
-  turnAudioCache.clear()
-  streamingTurnUrl.value = ''
-}
-
-async function fetchTurnAudioUrl(turn) {
-  const key = `${activeDialogue.value?.cache_key || 'dlg'}:${turn.index}:${turn.speaker}`
-  if (turnAudioCache.has(key)) return turnAudioCache.get(key)
-  const blob = await speakSentenceAudio(turn.text, turn.speaker === 'jack' ? 'jack' : 'rose', 'en')
-  const url = URL.createObjectURL(blob instanceof Blob ? blob : new Blob([blob], { type: 'audio/mpeg' }))
-  turnAudioCache.set(key, url)
-  return url
-}
-
-async function playStreamingTurn(index) {
-  const turns = activeDialogue.value?.turns || []
-  if (!turns[index]) return
-  activeTurnIndex.value = index
-  document.getElementById(`dlg-turn-${index}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  try {
-    const url = await fetchTurnAudioUrl(turns[index])
-    streamingTurnUrl.value = url
-    // Prefetch next 2 turns in background while current turn plays
-    if (turns[index + 1]) fetchTurnAudioUrl(turns[index + 1]).catch(() => {})
-    if (turns[index + 2]) fetchTurnAudioUrl(turns[index + 2]).catch(() => {})
-  } catch {
-    showToast('当前轮次音频加载失败')
-  }
-}
+)
 
 async function handleOpenDialogue(article) {
   dialogueLoadingId.value = article.id
   dialogueAnswer.value = null
   dialogueQuestion.value = ''
-  activeTurnIndex.value = 0
-  clearTurnAudioCache()
   try {
     const res = await generateDialogueScript({
       article_id: article.id,
       title: article.title,
       reading_level: learningStats.value.level || 'B2'
     })
-    activeDialogue.value = res?.data || res
-    showDialogueSheet.value = true
+    const dialogue = res?.data || res
     recordStudyActivity('listen', 1).catch(() => {})
-    if (!activeDialogue.value?.audio_url && activeDialogue.value?.turns?.length) {
-      await playStreamingTurn(0)
-    }
+    await dialogueStore.startDialogue(dialogue, true)
   } catch (err) {
     showToast(err?.response?.data?.detail || '双人播客生成失败，请稍后重试')
   } finally {
@@ -590,13 +583,10 @@ async function handleOpenDialogue(article) {
 
 async function handlePlayMorningBriefing() {
   if (morningBriefing.value) {
-    clearTurnAudioCache()
     dialogueAnswer.value = null
     dialogueQuestion.value = ''
-    activeTurnIndex.value = 0
-    activeDialogue.value = morningBriefing.value
-    showDialogueSheet.value = true
     recordStudyActivity('listen', 1).catch(() => {})
+    await dialogueStore.startDialogue(morningBriefing.value, true)
     return
   }
   morningLoading.value = true
@@ -605,10 +595,8 @@ async function handlePlayMorningBriefing() {
     const data = res?.data || res
     if (data?.briefing) {
       morningBriefing.value = data.briefing
-      activeDialogue.value = data.briefing
-      activeTurnIndex.value = 0
-      showDialogueSheet.value = true
       recordStudyActivity('listen', 1).catch(() => {})
+      await dialogueStore.startDialogue(data.briefing, true)
     }
   } catch (err) {
     showToast(err?.response?.data?.detail || '每日早报生成失败，请稍后重试')
@@ -617,53 +605,19 @@ async function handlePlayMorningBriefing() {
   }
 }
 
-function onDialogueTimeUpdate(ev) {
-  if (isTurnStreaming.value) return
-  const turns = activeDialogue.value?.turns || []
-  if (!turns.length) return
-  const ms = Math.round((ev.target?.currentTime || 0) * 1000)
-  const matched = turns.find((t) => typeof t.start_ms === 'number' && ms >= t.start_ms && ms < (t.end_ms || t.start_ms + 5000))
-  if (matched && matched.index !== activeTurnIndex.value) {
-    activeTurnIndex.value = matched.index
-    const el = document.getElementById(`dlg-turn-${matched.index}`)
-    el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }
-}
-
-function onDialogueAudioEnded() {
-  if (!isTurnStreaming.value) return
-  const turns = activeDialogue.value?.turns || []
-  if (activeTurnIndex.value + 1 < turns.length) {
-    playStreamingTurn(activeTurnIndex.value + 1)
-  }
-}
-
-function seekDialogueTurn(turn) {
-  if (isTurnStreaming.value) {
-    playStreamingTurn(turn.index)
-    return
-  }
-  const audio = dialogueAudioRef.value
-  activeTurnIndex.value = turn.index
-  if (audio && typeof turn.start_ms === 'number') {
-    audio.currentTime = turn.start_ms / 1000
-    audio.play().catch(() => {})
-  }
-}
-
 function pauseDialogueForQuestion() {
-  dialogueAudioRef.value?.pause()
+  dialogueStore.pause()
 }
 
 async function submitDialogueQuestion() {
   const q = dialogueQuestion.value.trim()
-  if (!q || askingDialogue.value || !activeDialogue.value) return
+  if (!q || askingDialogue.value || !dialogueStore.activeDialogue) return
   askingDialogue.value = true
   try {
     const res = await askDialogueHost({
       question: q,
-      podcast_title: activeDialogue.value.podcast_title || 'BlinkCast Dialogue',
-      turns: activeDialogue.value.turns || [],
+      podcast_title: dialogueStore.activeDialogue.podcast_title || 'BlinkCast Dialogue',
+      turns: dialogueStore.activeDialogue.turns || [],
       reading_level: learningStats.value.level || 'B2'
     })
     dialogueAnswer.value = res?.data || res
@@ -1154,6 +1108,51 @@ onMounted(() => {
 .dialogue-audio {
   width: 100%;
   border-radius: 12px;
+}
+
+.dialogue-controls-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dlg-ctrl-play {
+  flex: 1;
+  height: 40px;
+  border: none;
+  border-radius: 999px;
+  background: var(--readaria-accent);
+  color: #fbf7f0;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dlg-ctrl-btn {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-paper);
+  color: var(--readaria-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dlg-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--readaria-border);
+  overflow: hidden;
+}
+
+.dlg-progress-fill {
+  height: 100%;
+  background: var(--readaria-accent);
+  transition: width 0.2s linear;
 }
 
 .dialogue-turns {

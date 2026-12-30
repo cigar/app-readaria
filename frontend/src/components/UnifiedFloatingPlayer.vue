@@ -67,15 +67,18 @@ import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { usePlayerStore } from '@/stores/playerStore'
 import { usePodcastPlayerStore } from '@/stores/podcastPlayerStore'
+import { useDialoguePlayerStore } from '@/stores/dialoguePlayerStore'
 
 const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const playerStore = usePlayerStore()
 const podcastPlayer = usePodcastPlayerStore()
+const dialoguePlayer = useDialoguePlayerStore()
 
 // 当前播放的类型（互斥保证同时只有一侧活跃，这里做防御性判断）
 const itemType = computed(() => {
+  if (dialoguePlayer.isActive) return 'dialogue'
   const podcastActive = podcastPlayer.isPlaying || podcastPlayer.isPaused || podcastPlayer.isLoading
   const articleActive =
     playerStore.isPlaying ||
@@ -90,6 +93,9 @@ const itemType = computed(() => {
 
 // 是否显示
 const isVisible = computed(() => {
+  if (dialoguePlayer.isActive) {
+    return !dialoguePlayer.isSheetOpen
+  }
   const articleActive =
     playerStore.isPlaying ||
     playerStore.isPaused ||
@@ -108,29 +114,36 @@ const isVisible = computed(() => {
 
 // 是否加载中
 const isLoading = computed(() => {
+  if (itemType.value === 'dialogue') return dialoguePlayer.isLoading
   if (itemType.value === 'podcast') return podcastPlayer.isLoading
   return playerStore.isLoadingAudio || playerStore.isActivatingFallback
 })
 
 // 是否暂停
 const isPaused = computed(() => {
+  if (itemType.value === 'dialogue') return !dialoguePlayer.isPlaying
   if (itemType.value === 'podcast') return podcastPlayer.isPaused
   return playerStore.isPaused
 })
 
 // 进度
 const progressValue = computed(() => {
+  if (itemType.value === 'dialogue') return dialoguePlayer.progress
   if (itemType.value === 'podcast') return podcastPlayer.progress
   return playerStore.progress
 })
 
 // 主题色
 const themeColor = computed(() => {
+  if (itemType.value === 'dialogue') return '#c75b39'
   return itemType.value === 'podcast' ? '#9a674f' : '#c75b39'
 })
 
 // 显示标题
 const displayTitle = computed(() => {
+  if (itemType.value === 'dialogue') {
+    return `🎙️ ${dialoguePlayer.activeDialogue?.podcast_title || '双人播客'}`
+  }
   if (itemType.value === 'podcast') {
     if (podcastPlayer.isLoading) return t('common.loading')
     return podcastPlayer.currentPodcast?.title || t('podcast.playing')
@@ -142,6 +155,13 @@ const displayTitle = computed(() => {
 
 // 跳转到对应播放器页
 const goToPlayer = () => {
+  if (itemType.value === 'dialogue') {
+    dialoguePlayer.isSheetOpen = true
+    if (route.name !== 'curated-daily') {
+      router.push({ name: 'curated-daily' })
+    }
+    return
+  }
   if (itemType.value === 'podcast') {
     if (podcastPlayer.currentPodcast?.id) {
       const targetPath = `/podcasts/${podcastPlayer.currentPodcast.id}`
@@ -158,7 +178,9 @@ const goToPlayer = () => {
 
 // 播放/暂停切换
 const togglePlay = () => {
-  if (itemType.value === 'podcast') {
+  if (itemType.value === 'dialogue') {
+    dialoguePlayer.togglePlayPause()
+  } else if (itemType.value === 'podcast') {
     podcastPlayer.togglePlayPause()
   } else {
     playerStore.togglePlayPause()
@@ -167,7 +189,9 @@ const togglePlay = () => {
 
 // 停止
 const stopPlayer = () => {
-  if (itemType.value === 'podcast') {
+  if (itemType.value === 'dialogue') {
+    dialoguePlayer.stop()
+  } else if (itemType.value === 'podcast') {
     podcastPlayer.stop()
   } else {
     playerStore.stop()
@@ -298,5 +322,11 @@ const stopPlayer = () => {
     width: 380px;
     max-width: calc(100vw - 48px);
   }
+}
+
+:global(html[data-theme="dark"]) .unified-floating-player {
+  background: rgba(24, 32, 44, 0.94);
+  border-color: var(--readaria-border);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
 }
 </style>

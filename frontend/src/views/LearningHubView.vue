@@ -411,6 +411,7 @@ import {
   visionImportImage
 } from '@/api/omlx'
 import { isTypingTarget } from '@/utils/keyboard'
+import { activateAudioSource, registerAudioSource } from '@/composables/useAudioCoordinator'
 
 const route = useRoute()
 const articleId = computed(() => (route.query.articleId ? Number(route.query.articleId) : null))
@@ -666,6 +667,7 @@ async function playVisionDialogue() {
 }
 
 async function playAudioBlob(blob) {
+  activateAudioSource('inline')
   if (inlineAudioPlayer) {
     inlineAudioPlayer.pause()
     inlineAudioPlayer = null
@@ -676,6 +678,10 @@ async function playAudioBlob(blob) {
   audio.onended = () => URL.revokeObjectURL(url)
   await audio.play()
 }
+
+registerAudioSource('inline', () => {
+  inlineAudioPlayer?.pause()
+})
 
 async function playInlineSentence(idx, sentenceText) {
   if (playingSentenceIndex.value === idx) return
