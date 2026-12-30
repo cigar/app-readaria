@@ -74,7 +74,7 @@ html[data-theme="dark"] {
   --van-search-content-background: #202938;
   --van-search-label-color: #ede6db;
   --van-search-action-text-color: #ede6db;
-  --van-tabs-nav-background: transparent;
+  --van-tabs-nav-background: var(--readaria-paper);
   --van-tab-text-color: rgba(237, 230, 219, 0.62);
   --van-tab-active-text-color: #ede6db;
   --van-dialog-background: #171e2b;
@@ -120,8 +120,13 @@ html[data-theme="dark"] .van-cell-group {
   color: var(--readaria-ink);
 }
 
-html[data-theme="dark"] .van-tabs__nav {
-  background: transparent !important;
+html[data-theme="dark"] .van-tabs__nav,
+html[data-theme="dark"] .van-tabs__wrap {
+  background: var(--readaria-paper) !important;
+}
+
+html[data-theme="dark"] .van-nav-bar {
+  background: var(--readaria-paper) !important;
 }
 
 html[data-theme="dark"] .van-tab {

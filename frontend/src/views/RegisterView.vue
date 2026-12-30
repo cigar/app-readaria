@@ -365,16 +365,19 @@ const goToLogin = () => {
 .button-group {
   margin-top: 24px;
   padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .login-btn {
-  margin-top: 12px;
+  margin-top: 0;
 }
 
 .divider {
   display: flex;
   align-items: center;
-  margin: 16px 0;
+  margin: 4px 0;
   color: var(--readaria-muted);
   font-size: 13px;
 }
@@ -392,7 +395,7 @@ const goToLogin = () => {
 }
 
 .google-btn {
-  margin-bottom: 12px;
+  margin-bottom: 0;
   background: var(--readaria-elevated) !important;
   color: var(--readaria-ink) !important;
   border-color: var(--readaria-border) !important;
@@ -430,13 +433,14 @@ const goToLogin = () => {
   box-shadow: var(--readaria-card-shadow);
 }
 
-:deep(.van-button--primary) {
-  background: var(--readaria-navy);
-  border-color: var(--readaria-navy);
+:deep(.van-button--primary:not(.van-button--plain)) {
+  background: var(--readaria-cta-bg);
+  border-color: var(--readaria-cta-bg);
+  color: var(--readaria-cta-fg);
 }
 
 :deep(.van-button--plain) {
-  color: var(--readaria-navy);
-  border-color: var(--readaria-navy);
+  color: var(--readaria-cta-bg);
+  border-color: var(--readaria-cta-bg);
 }
 </style>
