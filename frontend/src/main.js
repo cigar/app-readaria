@@ -7,13 +7,13 @@ import i18n from './i18n'
 import App from './App.vue'
 import { useUserStore } from './stores/userStore'
 import { initPostHog } from './utils/analytics'
-import './style.css'
 
 // PWA注册
 import { registerSW } from 'virtual:pwa-register'
 
-// Vant样式和组件
+// Vant样式和组件（必须在全局 style.css 之前引入，确保自定义主题变量与深色覆盖生效）
 import 'vant/lib/index.css'
+import './style.css'
 import {
   Tabbar,
   TabbarItem,
@@ -53,24 +53,20 @@ import { Space } from 'vant'
 
 console.log('Main.js loading...')
 
-// 注册 Service Worker
+// 注册 Service Worker（检测到新版本自动激活刷新，避免移动端长期停留在旧缓存）
 const updateSW = registerSW({
   onNeedRefresh() {
-    console.log('New content available, please refresh.')
-    showToast({
-      message: i18n.global.t('pwa.newVersion'),
-      duration: 2000
-    })
+    console.log('New content available, applying update...')
+    updateSW(true)
   },
   onOfflineReady() {
     console.log('App ready to work offline')
-    showToast({
-      message: i18n.global.t('pwa.offlineReady'),
-      duration: 2000
-    })
   },
   onRegistered(registration) {
     console.log('Service Worker registered:', registration)
+    if (registration) {
+      registration.update().catch(() => {})
+    }
   },
   onRegisterError(error) {
     console.error('Service Worker registration failed:', error)

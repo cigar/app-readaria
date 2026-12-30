@@ -323,10 +323,4 @@ const stopPlayer = () => {
     max-width: calc(100vw - 48px);
   }
 }
-
-:global(html[data-theme="dark"]) .unified-floating-player {
-  background: rgba(24, 32, 44, 0.94);
-  border-color: var(--readaria-border);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
-}
 </style>

@@ -120,6 +120,27 @@ html[data-theme="dark"] .van-tabs__nav {
   background: transparent !important;
 }
 
+html[data-theme="dark"] .van-tab {
+  color: var(--readaria-muted) !important;
+}
+
+html[data-theme="dark"] .van-tab--active {
+  color: var(--readaria-ink) !important;
+  font-weight: 700;
+}
+
+html[data-theme="dark"] .van-button--primary {
+  background: var(--readaria-accent) !important;
+  border-color: var(--readaria-accent) !important;
+  color: #fffaf3 !important;
+}
+
+html[data-theme="dark"] .unified-floating-player {
+  background: rgba(23, 30, 43, 0.94) !important;
+  border-color: var(--readaria-border) !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45) !important;
+}
+
 html[data-theme="dark"] .dialogue-turn,
 html[data-theme="dark"] .voice-option,
 html[data-theme="dark"] .semantic-input {
