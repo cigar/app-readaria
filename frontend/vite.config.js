@@ -8,6 +8,22 @@ import { fileURLToPath, URL } from 'node:url'
 export default defineConfig({
   build: {
     sourcemap: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('/vant/') || id.includes('/@vant/')) return 'vendor-vant'
+          if (id.includes('/@sentry/')) return 'vendor-sentry'
+          if (id.includes('/vue/') || id.includes('/@vue/') || id.includes('/vue-router/') || id.includes('/pinia/')) {
+            return 'vendor-vue'
+          }
+          if (id.includes('/vue-i18n/') || id.includes('/@intlify/') || id.includes('/axios/')) {
+            return 'vendor-utils'
+          }
+          return undefined
+        }
+      }
+    }
   },
   define: {
     'import.meta.env.VITE_GIT_SHA': JSON.stringify(process.env.GITHUB_SHA || 'dev'),
@@ -62,13 +78,9 @@ export default defineConfig({
             // 同时覆盖 final / segment / 签名 URL 获取，避免 SW 参与跨域音频切段链路
             // 导致浏览器对同一音频资源走出不同的请求/缓存语义。
             urlPattern: ({ url }) => (
-              url.origin === 'https://api.marlinworks.xyz' &&
-              (
-                url.pathname.startsWith('/api/v1/tts/play/') ||
-                url.pathname.startsWith('/api/v1/tts/segments/') ||
-                url.pathname.startsWith('/api/v1/tts/play-url/') ||
-                url.pathname.startsWith('/api/v1/tts/segment-play-url/')
-              )
+              url.pathname.startsWith('/api/v1/tts/') ||
+              url.pathname.startsWith('/api/v1/omlx/dialogue-audio/') ||
+              url.pathname.startsWith('/api/v1/omlx/bilingual-lesson')
             ),
             handler: 'NetworkOnly'
             // 注意：NetworkOnly 不支持 networkTimeoutSeconds 参数
