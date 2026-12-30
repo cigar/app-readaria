@@ -54,6 +54,14 @@ _KOKORO_VOICE_MAP = {
     "asteria": "af_bella",
 }
 
+_OMLX_CIGA_TTS_VOICE_MAP = {
+    "orion": "ryan",
+    "luna": "serena",
+    "apollo": "aiden",
+    "athena": "vivian",
+    "asteria": "serena",
+}
+
 
 def _chunk_text_for_tts(text: str, max_chars: int = 1500) -> List[str]:
     cleaned = re.sub(r"\s+", " ", (text or "")).strip()
@@ -88,6 +96,8 @@ class CloudflareSpeechService(SpeechService):
 
     def __init__(self, settings):
         self.kokoro_url = (getattr(settings, "kokoro_tts_url", "") or "").strip()
+        self.omlx_base_url = (getattr(settings, "openai_base_url", "") or "").strip().rstrip("/")
+        self.omlx_api_key = (getattr(settings, "openai_api_key", "") or "").strip()
         self.worker_url = (getattr(settings, "cloudflare_tts_worker_url", "") or "").strip()
         self.worker_secret = (getattr(settings, "cloudflare_tts_worker_secret", "") or "").strip()
         self.account_id = (getattr(settings, "cloudflare_account_id", "") or "").strip()
@@ -95,6 +105,7 @@ class CloudflareSpeechService(SpeechService):
         self.model = getattr(settings, "cloudflare_tts_model", "@cf/deepgram/aura-2-en")
         self.default_speaker = getattr(settings, "cloudflare_tts_speaker", "luna")
         self._cf_quota_exhausted_until = 0.0
+        self._kokoro_unavailable_until = 0.0
 
         if self.worker_url:
             self.endpoint = self.worker_url
@@ -151,11 +162,17 @@ class CloudflareSpeechService(SpeechService):
         if not chunks:
             return b""
 
-        # Tier 0: Local LAN Kokoro-82M (free, ultra-natural podcast voices on Mac)
-        if self.kokoro_url:
+        # Tier 0: Local LAN Kokoro-82M (free, ultra-natural podcast voices on laptop Mac)
+        if self.kokoro_url and time.time() >= self._kokoro_unavailable_until:
             kokoro_audio = await self._try_synthesize_kokoro(text=text, speaker=speaker, lang=lang)
             if kokoro_audio:
                 return kokoro_audio
+
+        # Tier 0.5: Always-on Mac Mini oMLX Qwen3-TTS (ciga-tts, unlimited local neural voices)
+        if self.omlx_base_url and self.omlx_api_key:
+            omlx_audio = await self._try_synthesize_omlx_ciga_tts(chunks=chunks, speaker=speaker, lang=lang)
+            if omlx_audio:
+                return omlx_audio
 
         if time.time() < self._cf_quota_exhausted_until:
             return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang=lang)
@@ -196,7 +213,7 @@ class CloudflareSpeechService(SpeechService):
             "response_format": "mp3",
             "speed": 1.0,
         }
-        timeout = httpx.Timeout(connect=4.0, read=60.0, write=15.0, pool=5.0)
+        timeout = httpx.Timeout(connect=2.0, read=45.0, write=15.0, pool=5.0)
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 resp = await client.post(self.kokoro_url, json=payload)
@@ -204,8 +221,46 @@ class CloudflareSpeechService(SpeechService):
                     return resp.content
                 logger.warning("Kokoro TTS returned HTTP %s, falling back", resp.status_code)
         except Exception as exc:
-            logger.warning("Kokoro TTS unreachable (%s), falling back to Cloudflare/edge-tts", exc)
+            self._kokoro_unavailable_until = time.time() + 60.0
+            logger.warning("Kokoro TTS unreachable (%s), cooling down 60s and falling back to Mac Mini ciga-tts", exc)
         return None
+
+    async def _try_synthesize_omlx_ciga_tts(
+        self,
+        chunks: List[str],
+        speaker: str,
+        lang: Optional[str] = None,
+    ) -> Optional[bytes]:
+        if lang and lang.startswith("zh"):
+            ciga_voice = "uncle_fu" if speaker in ("orion", "apollo") else "serena"
+        else:
+            ciga_voice = _OMLX_CIGA_TTS_VOICE_MAP.get(speaker, "serena")
+
+        endpoint = f"{self.omlx_base_url}/audio/speech"
+        headers = {
+            "Authorization": f"Bearer {self.omlx_api_key}",
+            "Content-Type": "application/json",
+        }
+        timeout = httpx.Timeout(connect=4.0, read=45.0, write=15.0, pool=5.0)
+        audio_parts: List[bytes] = []
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                for chunk in chunks:
+                    payload = {
+                        "model": "ciga-tts",
+                        "input": chunk,
+                        "voice": ciga_voice,
+                        "response_format": "mp3",
+                    }
+                    resp = await client.post(endpoint, json=payload, headers=headers)
+                    if resp.status_code != 200 or len(resp.content) < 300:
+                        logger.warning("Mac Mini ciga-tts returned HTTP %s, falling back", resp.status_code)
+                        return None
+                    audio_parts.append(resp.content)
+            return b"".join(audio_parts)
+        except Exception as exc:
+            logger.warning("Mac Mini ciga-tts unreachable (%s), falling back to Cloudflare/edge-tts", exc)
+            return None
 
     async def _synthesize_edge_fallback(
         self,
