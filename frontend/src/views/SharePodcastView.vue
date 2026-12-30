@@ -303,7 +303,7 @@ const metaLabel = computed(() => {
 <style scoped>
 .share-podcast-page {
   min-height: 100vh;
-  background: linear-gradient(180deg, var(--readaria-paper) 0%, #f2eadf 100%);
+  background: linear-gradient(180deg, var(--readaria-paper) 0%, var(--readaria-stone) 100%);
   padding-bottom: calc(80px + env(safe-area-inset-bottom));
 }
 .sp-header {

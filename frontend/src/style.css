@@ -129,10 +129,16 @@ html[data-theme="dark"] .van-tab--active {
   font-weight: 700;
 }
 
-html[data-theme="dark"] .van-button--primary {
+html[data-theme="dark"] .van-button--primary:not(.van-button--plain) {
   background: var(--readaria-accent) !important;
   border-color: var(--readaria-accent) !important;
   color: #fffaf3 !important;
+}
+
+html[data-theme="dark"] .van-button--primary.van-button--plain {
+  background: transparent !important;
+  border-color: var(--readaria-accent) !important;
+  color: var(--readaria-accent) !important;
 }
 
 html[data-theme="dark"] .unified-floating-player {

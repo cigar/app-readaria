@@ -1016,7 +1016,7 @@ const emptyStateDescription = computed(() => {
 .feed-view {
   min-height: 100vh;
   min-height: 100dvh;
-  background: linear-gradient(180deg, var(--readaria-paper) 0%, #f2eadf 100%);
+  background: linear-gradient(180deg, var(--readaria-paper) 0%, var(--readaria-stone) 100%);
   padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -1050,7 +1050,7 @@ const emptyStateDescription = computed(() => {
   position: sticky;
   top: 46px;
   z-index: 99;
-  background: linear-gradient(180deg, var(--readaria-paper) 0%, #f2eadf 100%);
+  background: linear-gradient(180deg, var(--readaria-paper) 0%, var(--readaria-stone) 100%);
   padding: 8px 0 4px;
   touch-action: pan-x;
 }

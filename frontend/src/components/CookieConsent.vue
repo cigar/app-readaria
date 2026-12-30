@@ -108,11 +108,10 @@ const goToPrivacy = () => {
   right: 12px;
   bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   z-index: 9999;
-  background:
-    linear-gradient(180deg, rgba(255, 250, 243, 0.98) 0%, rgba(251, 247, 240, 0.98) 100%);
+  background: var(--readaria-glass);
   border: 1px solid var(--readaria-border);
   border-radius: 26px;
-  box-shadow: 0 22px 44px rgba(64, 45, 31, 0.16);
+  box-shadow: var(--readaria-card-shadow);
   padding: 14px 16px;
   backdrop-filter: blur(16px);
 }

@@ -535,7 +535,7 @@ const onSeek = (value) => {
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, var(--readaria-paper) 0%, #f3ebdf 100%);
+  background: linear-gradient(180deg, var(--readaria-paper) 0%, var(--readaria-stone) 100%);
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   overflow: hidden;
