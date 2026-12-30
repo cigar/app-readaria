@@ -394,6 +394,33 @@ watch(isPlaying, (playing) => {
   color: var(--readaria-ink);
   font-size: 14px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+  .landing-nav {
+    gap: 8px;
+    margin-bottom: 36px;
+  }
+
+  .brand {
+    font-size: 19px;
+    letter-spacing: 0.06em;
+  }
+
+  .nav-actions {
+    gap: 6px;
+  }
+
+  .lang-switch {
+    font-size: 12px;
+    padding: 5px 9px;
+  }
+
+  .nav-link {
+    font-size: 13px;
+  }
 }
 
 .hero-grid {
