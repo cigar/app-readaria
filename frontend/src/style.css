@@ -1,10 +1,15 @@
 /* 全局样式 - 移动端优先 */
 :root {
+  color-scheme: light;
   --readaria-ink: #172130;
   --readaria-navy: #1b293a;
   --readaria-paper: #fbf7f0;
   --readaria-stone: #efe6d9;
   --readaria-surface: #fffaf3;
+  --readaria-elevated: #ffffff;
+  --readaria-glass: rgba(255, 250, 243, 0.92);
+  --readaria-glass-soft: rgba(255, 252, 248, 0.78);
+  --readaria-card-shadow: 0 10px 28px rgba(23, 33, 48, 0.06);
   --readaria-accent: #c75b39;
   --readaria-accent-soft: rgba(199, 91, 57, 0.12);
   --readaria-muted: rgba(23, 33, 48, 0.68);
@@ -20,45 +25,110 @@
   --van-nav-bar-icon-color: var(--readaria-navy);
 }
 
-/* 暖夜深色模式（跟随系统或手动切换） */
+/* 暖夜深色模式（三层高度层级：#0f141c 画布 / #171e2b 卡片 / #202938 浮层输入框） */
 html[data-theme="dark"] {
   color-scheme: dark;
-  --readaria-ink: #f2ece2;
+  --readaria-ink: #ede6db;
   --readaria-navy: #e7dfd3;
-  --readaria-paper: #121720;
-  --readaria-stone: #1c2432;
-  --readaria-surface: #18202c;
+  --readaria-paper: #0f141c;
+  --readaria-surface: #171e2b;
+  --readaria-stone: #1d2534;
+  --readaria-elevated: #202938;
+  --readaria-glass: rgba(23, 30, 43, 0.92);
+  --readaria-glass-soft: rgba(23, 30, 43, 0.8);
+  --readaria-card-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
   --readaria-accent: #e07652;
   --readaria-accent-soft: rgba(224, 118, 82, 0.18);
-  --readaria-muted: rgba(242, 236, 226, 0.66);
-  --readaria-border: rgba(242, 236, 226, 0.12);
-  --van-background: #121720;
-  --van-background-2: #18202c;
-  --van-text-color: #f2ece2;
-  --van-text-color-2: rgba(242, 236, 226, 0.72);
-  --van-nav-bar-background: #121720;
-  --van-nav-bar-title-text-color: #f2ece2;
-  --van-nav-bar-icon-color: #f2ece2;
+  --readaria-muted: rgba(237, 230, 219, 0.66);
+  --readaria-border: rgba(237, 230, 219, 0.11);
+
+  /* Vant 4 全量深色语义覆盖 */
+  --van-background: #0f141c;
+  --van-background-2: #171e2b;
+  --van-background-3: #202938;
+  --van-text-color: #ede6db;
+  --van-text-color-2: rgba(237, 230, 219, 0.72);
+  --van-text-color-3: rgba(237, 230, 219, 0.48);
+  --van-border-color: rgba(237, 230, 219, 0.11);
+  --van-active-color: rgba(237, 230, 219, 0.08);
+  --van-nav-bar-background: #0f141c;
+  --van-nav-bar-title-text-color: #ede6db;
+  --van-nav-bar-icon-color: #ede6db;
+  --van-nav-bar-text-color: #e07652;
+  --van-cell-background: #171e2b;
+  --van-cell-text-color: #ede6db;
+  --van-cell-value-color: rgba(237, 230, 219, 0.66);
+  --van-cell-label-color: rgba(237, 230, 219, 0.56);
+  --van-cell-border-color: rgba(237, 230, 219, 0.1);
+  --van-cell-active-color: #202938;
+  --van-cell-group-background: #171e2b;
+  --van-cell-group-title-color: rgba(237, 230, 219, 0.62);
+  --van-field-input-text-color: #ede6db;
+  --van-field-placeholder-text-color: rgba(237, 230, 219, 0.42);
+  --van-field-label-color: rgba(237, 230, 219, 0.8);
+  --van-search-background: #0f141c;
+  --van-search-content-background: #202938;
+  --van-search-label-color: #ede6db;
+  --van-search-action-text-color: #ede6db;
+  --van-tabs-nav-background: transparent;
+  --van-tab-text-color: rgba(237, 230, 219, 0.62);
+  --van-tab-active-text-color: #ede6db;
+  --van-dialog-background: #171e2b;
+  --van-dialog-has-title-message-text-color: rgba(237, 230, 219, 0.78);
+  --van-popup-background: #171e2b;
+  --van-action-sheet-item-background: #171e2b;
+  --van-action-sheet-cancel-text-color: rgba(237, 230, 219, 0.78);
+  --van-pull-refresh-head-text-color: rgba(237, 230, 219, 0.6);
+  --van-empty-description-color: rgba(237, 230, 219, 0.56);
+  --van-radio-label-color: #ede6db;
+  --van-checkbox-label-color: #ede6db;
+  --van-switch-background: rgba(237, 230, 219, 0.2);
+  --van-switch-on-background: #e07652;
+  --van-button-default-background: #202938;
+  --van-button-default-color: #ede6db;
+  --van-button-default-border-color: rgba(237, 230, 219, 0.14);
   --van-button-primary-background: #e07652;
   --van-button-primary-border-color: #e07652;
-  --van-button-primary-color: #121720;
+  --van-button-primary-color: #0f141c;
+  --van-tag-default-color: #202938;
+  --van-tabbar-background: rgba(15, 20, 28, 0.92);
+  --van-tabbar-item-text-color: rgba(237, 230, 219, 0.58);
+  --van-tabbar-item-active-color: #e07652;
+  --van-tabbar-item-active-background: transparent;
+  --van-skeleton-paragraph-background: #202938;
+  --van-toast-background: rgba(32, 41, 56, 0.94);
 }
 
 html[data-theme="dark"] .van-tabbar {
-  background: rgba(18, 23, 32, 0.92) !important;
+  background: rgba(15, 20, 28, 0.92) !important;
   border-top-color: var(--readaria-border);
 }
 
-html[data-theme="dark"] .van-popup {
+html[data-theme="dark"] .van-popup,
+html[data-theme="dark"] .van-dialog {
   background: var(--readaria-surface);
   color: var(--readaria-ink);
+}
+
+html[data-theme="dark"] .van-cell,
+html[data-theme="dark"] .van-cell-group {
+  background: var(--readaria-surface);
+  color: var(--readaria-ink);
+}
+
+html[data-theme="dark"] .van-tabs__nav {
+  background: transparent !important;
 }
 
 html[data-theme="dark"] .dialogue-turn,
 html[data-theme="dark"] .voice-option,
 html[data-theme="dark"] .semantic-input {
-  background: #202a3a !important;
+  background: var(--readaria-elevated) !important;
   color: var(--readaria-ink) !important;
+}
+
+html[data-theme="dark"] ::-webkit-scrollbar-thumb {
+  background-color: rgba(237, 230, 219, 0.2);
 }
 
 * {

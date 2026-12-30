@@ -7,6 +7,21 @@
 
     <!-- PWA配置由 vite-plugin-pwa 注入 manifest 链接 -->
     <meta name="theme-color" content="#fbf7f0" />
+    <!-- 首屏防闪烁：在 JS/CSS 加载前同步应用主题与状态栏底色 -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('readaria_theme_mode');
+          var dark = saved === 'dark' || ((!saved || saved === 'auto') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) {
+            document.documentElement.setAttribute('data-theme', 'dark');
+            document.documentElement.classList.add('van-theme-dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#0f141c');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <!-- Chrome/Android PWA -->
     <meta name="mobile-web-app-capable" content="yes" />
 

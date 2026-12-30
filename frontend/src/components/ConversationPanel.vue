@@ -265,10 +265,11 @@ onMounted(() => {
 
 .suggested-item {
   padding: 12px 16px;
-  background: white;
+  background: var(--readaria-surface);
+  border: 1px solid var(--readaria-border);
   border-radius: 10px;
   font-size: 14px;
-  color: #333;
+  color: var(--readaria-ink);
   margin-bottom: 10px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
   cursor: pointer;
@@ -276,7 +277,7 @@ onMounted(() => {
 }
 
 .suggested-item:active {
-  background: #f0f0f0;
+  background: var(--readaria-elevated);
 }
 
 .message {
@@ -296,7 +297,9 @@ onMounted(() => {
   max-width: 80%;
   padding: 12px;
   border-radius: 8px;
-  background: white;
+  background: var(--readaria-surface);
+  color: var(--readaria-ink);
+  border: 1px solid var(--readaria-border);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
@@ -380,15 +383,15 @@ onMounted(() => {
   gap: 8px;
   padding: 12px;
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
-  background: white;
-  border-top: 1px solid #eee;
+  background: var(--readaria-surface);
+  border-top: 1px solid var(--readaria-border);
   align-items: flex-end;
   flex-shrink: 0;
 }
 
 .input-container :deep(.van-field) {
   flex: 1;
-  background: #f5f5f5;
+  background: var(--readaria-elevated);
   border-radius: 8px;
   padding: 8px 12px;
 }

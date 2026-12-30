@@ -687,9 +687,9 @@ const onSeek = (value) => {
 .wave-bars span:nth-child(5) { height: 16px; animation-delay: 0.48s; }
 
 .loading-cover {
-  background: rgba(255, 252, 248, 0.9);
+  background: var(--readaria-surface);
   border: 1px solid var(--readaria-border);
-  box-shadow: 0 14px 30px rgba(64, 45, 31, 0.08);
+  box-shadow: var(--readaria-card-shadow);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -831,8 +831,8 @@ const onSeek = (value) => {
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
   padding: 10px 16px 14px;
-  border-top: 1px solid rgba(23, 33, 48, 0.08);
-  background: rgba(255, 250, 243, 0.65);
+  border-top: 1px solid var(--readaria-border);
+  background: var(--readaria-glass);
   backdrop-filter: blur(12px);
   flex-shrink: 0;
 }
@@ -938,7 +938,7 @@ const onSeek = (value) => {
   height: 44px;
   border-radius: 12px;
   border: 1px solid var(--readaria-border);
-  background: #fff;
+  background: var(--readaria-elevated);
   color: var(--readaria-ink);
   font-size: 14px;
   font-weight: 600;

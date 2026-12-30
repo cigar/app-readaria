@@ -100,7 +100,7 @@ watch(() => props.selectedUrl, (url) => {
   cursor: pointer;
   border-left: 3px solid transparent;
 }
-.list-item:hover { background: rgba(255, 250, 243, 0.8); }
+.list-item:hover { background: var(--readaria-surface); }
 .list-item.selected {
   background: var(--readaria-surface);
   border-left-color: var(--readaria-accent);

@@ -15,8 +15,10 @@ import { exportOpml, importOpml } from '@/api/feeds'
 import { setLocale } from '@/i18n'
 import request from '@/api/request'
 import { frontendLogCollector } from '@/utils/frontendLogCollector'
+import { useThemeMode } from '@/composables/useThemeMode'
 
 const { t, locale } = useI18n({ useScope: 'global' })
+const { mode: themeMode, setTheme } = useThemeMode()
 const router = useRouter()
 const feedStore = useFeedStore()
 const userStore = useUserStore()
@@ -444,6 +446,36 @@ const handleImportOpml = async (event) => {
 
     <!-- Settings -->
     <van-cell-group inset :title="$t('me.settings')">
+      <van-cell title="外观主题" label="暖纸日间 / 暖夜深色，支持跟随系统">
+        <template #right-icon>
+          <div class="theme-segmented" role="radiogroup" aria-label="外观主题">
+            <button
+              type="button"
+              class="theme-seg-btn"
+              :class="{ active: themeMode === 'auto' }"
+              @click="setTheme('auto')"
+            >
+              自动
+            </button>
+            <button
+              type="button"
+              class="theme-seg-btn"
+              :class="{ active: themeMode === 'light' }"
+              @click="setTheme('light')"
+            >
+              ☀️ 日间
+            </button>
+            <button
+              type="button"
+              class="theme-seg-btn"
+              :class="{ active: themeMode === 'dark' }"
+              @click="setTheme('dark')"
+            >
+              🌙 夜间
+            </button>
+          </div>
+        </template>
+      </van-cell>
       <van-cell
         :title="$t('me.language')"
         :value="locale === 'en' ? 'English' : '中文'"
@@ -596,12 +628,12 @@ const handleImportOpml = async (event) => {
 .user-card {
   display: flex;
   align-items: center;
-  background: rgba(255, 250, 243, 0.92);
+  background: var(--readaria-surface);
   padding: 20px 16px;
   margin: 12px;
   border-radius: 24px;
   border: 1px solid var(--readaria-border);
-  box-shadow: 0 16px 36px rgba(64, 45, 31, 0.1);
+  box-shadow: var(--readaria-card-shadow);
 }
 
 .avatar {
@@ -749,8 +781,36 @@ const handleImportOpml = async (event) => {
 }
 
 :deep(.van-cell) {
-  background: rgba(255, 250, 243, 0.92);
+  background: var(--readaria-surface);
   color: var(--readaria-ink);
+}
+
+.theme-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--readaria-stone);
+  border: 1px solid var(--readaria-border);
+}
+
+.theme-seg-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--readaria-muted);
+  background: transparent;
+  transition: background 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.theme-seg-btn.active {
+  background: var(--readaria-elevated);
+  color: var(--readaria-accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
 }
 
 :deep(.van-cell__label),

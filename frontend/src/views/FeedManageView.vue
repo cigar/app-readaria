@@ -262,7 +262,7 @@ const goDiscover = () => router.push('/feed/discover')
 <style scoped>
 .feed-manage-view {
   min-height: 100vh;
-  background: #f7f8fa;
+  background: var(--readaria-paper);
   padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
 }
 

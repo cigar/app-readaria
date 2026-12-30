@@ -29,9 +29,9 @@
       sticky
       :offset-top="46"
       swipeable
-      color="#c75b39"
-      title-active-color="#172130"
-      title-inactive-color="rgba(23, 33, 48, 0.56)"
+      color="var(--readaria-accent)"
+      title-active-color="var(--readaria-ink)"
+      title-inactive-color="var(--readaria-muted)"
       background="var(--readaria-paper)"
       class="editorial-tabs"
     >
@@ -1142,7 +1142,7 @@ onUnmounted(() => {
   padding: 12px 14px;
   border-left: 3px solid var(--readaria-accent);
   border-radius: 12px;
-  background: rgba(255, 250, 243, 0.9);
+  background: var(--readaria-surface);
   font-family: var(--readaria-serif);
   font-size: 15px;
   line-height: 1.55;
@@ -1404,7 +1404,7 @@ onUnmounted(() => {
   padding: 0 12px;
   border-radius: 12px;
   border: 1px solid var(--readaria-border);
-  background: #fff;
+  background: var(--readaria-elevated);
   color: var(--readaria-ink);
   font-size: 14px;
 }

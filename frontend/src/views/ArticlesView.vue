@@ -521,7 +521,7 @@ const playFromHere = (article) => {
 <style scoped>
 .articles-view {
   min-height: 100vh;
-  background: #f7f8fa;
+  background: var(--readaria-paper);
 
   /* iOS 底部安全区域适配 - 防止最后一项被底部导航栏/Home Indicator 遮挡 */
   /* 计算公式：Tabbar 高度(50px) + 底部安全区域 + 缓冲空间(20px) */
@@ -538,7 +538,7 @@ const playFromHere = (article) => {
 }
 
 .nav-icon {
-  color: #323233;
+  color: var(--readaria-ink);
   cursor: pointer;
   padding: 4px;
   transition: color 0.2s;
@@ -565,16 +565,16 @@ const playFromHere = (article) => {
   z-index: 99;
   padding: 6px 12px;
   font-size: 12px;
-  color: #646566;
-  background: #f7f8fa;
+  color: var(--readaria-muted);
+  background: var(--readaria-paper);
 }
 
 
 .skeleton-card {
-  background: white;
+  background: var(--readaria-surface);
   margin: 12px;
   padding: 16px;
-  border-radius: 8px;
+  border-radius: 12px;
 }
 
 .filter-content {
@@ -587,22 +587,23 @@ const playFromHere = (article) => {
 }
 
 .filter-content .selected {
-  background-color: #f7f8fa;
+  background-color: var(--readaria-elevated);
 }
 
 .filter-content :deep(.van-cell__label) {
   font-size: 11px;
-  color: #969799;
+  color: var(--readaria-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .article-card {
-  background: white;
+  background: var(--readaria-surface);
+  border: 1px solid var(--readaria-border);
   margin: 12px;
   padding: 16px;
-  border-radius: 8px;
+  border-radius: 14px;
   cursor: pointer;
   transition: all 0.3s;
   display: flex;
@@ -612,7 +613,7 @@ const playFromHere = (article) => {
 }
 
 .article-card:active {
-  background: #f7f8fa;
+  background: var(--readaria-elevated);
 }
 
 .article-content {

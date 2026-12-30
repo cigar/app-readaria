@@ -956,7 +956,7 @@ export default {
   padding-left: 16px;
   margin: 16px 0;
   color: var(--readaria-muted);
-  background: rgba(255, 252, 248, 0.8);
+  background: var(--readaria-surface);
   padding: 12px 16px;
   border-radius: 12px;
 }
@@ -1046,7 +1046,7 @@ export default {
   display: flex;
   gap: 12px;
   padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
-  background: rgba(255, 252, 248, 0.96);
+  background: var(--readaria-glass);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid var(--readaria-border);

@@ -84,9 +84,9 @@
         :sticky="!isDesktop"
         :offset-top="stickyOffsetTop"
         :swipeable="!isDesktop"
-        color="#c75b39"
-        title-active-color="#172130"
-        title-inactive-color="rgba(23, 33, 48, 0.56)"
+        color="var(--readaria-accent)"
+        title-active-color="var(--readaria-ink)"
+        title-inactive-color="var(--readaria-muted)"
         background="var(--readaria-paper)"
         class="editorial-tabs"
       >
@@ -1014,7 +1014,7 @@ onMounted(() => {
   padding: 0 16px;
   border-radius: 14px;
   border: 1px solid var(--readaria-border);
-  background: #fff;
+  background: var(--readaria-elevated);
   color: var(--readaria-ink);
   font-size: 15px;
   font-weight: 600;
@@ -1226,7 +1226,7 @@ onMounted(() => {
 .dialogue-turn {
   padding: 12px 14px;
   border-radius: 14px;
-  background: #fff;
+  background: var(--readaria-elevated);
   border: 1px solid var(--readaria-border);
   cursor: pointer;
   transition: border-color 0.2s ease, background 0.2s ease, transform 0.12s ease;

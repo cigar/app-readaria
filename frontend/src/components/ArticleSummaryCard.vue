@@ -30,12 +30,12 @@ const cleanSummary = computed(() => {
 <style scoped>
 .article-summary {
   padding: 16px;
-  background: rgba(255, 252, 248, 0.88);
+  background: var(--readaria-surface);
   margin: 0 0 24px;
   border-radius: 22px;
   border: 1px solid var(--readaria-border);
   border-left: 4px solid var(--readaria-accent);
-  box-shadow: 0 16px 34px rgba(66, 49, 33, 0.08);
+  box-shadow: var(--readaria-card-shadow);
 }
 .summary-label {
   font-size: 11px;

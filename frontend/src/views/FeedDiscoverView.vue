@@ -149,7 +149,7 @@ const finishOnboarding = async () => {
 <style scoped>
 .feed-discover-view {
   min-height: 100vh;
-  background: #f7f8fa;
+  background: var(--readaria-paper);
   padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -176,13 +176,13 @@ const finishOnboarding = async () => {
 .feed-name {
   font-size: 14px;
   font-weight: 500;
-  color: #323233;
+  color: var(--readaria-ink);
   line-height: 1.4;
 }
 
 .feed-desc {
   font-size: 12px;
-  color: #969799;
+  color: var(--readaria-muted);
   margin-top: 2px;
   line-height: 1.3;
 }
@@ -212,8 +212,8 @@ const finishOnboarding = async () => {
   left: 0;
   right: 0;
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
-  background: #fff;
-  border-top: 1px solid #ebedf0;
+  background: var(--readaria-glass);
+  border-top: 1px solid var(--readaria-border);
   z-index: 100;
   box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.04);
 }

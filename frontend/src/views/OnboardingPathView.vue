@@ -224,7 +224,7 @@ const onFileSelected = async (event) => {
 }
 
 .path-card {
-  background: rgba(255, 252, 248, 0.88);
+  background: var(--readaria-surface);
   border: 1.5px solid var(--readaria-border);
   border-radius: 16px;
   padding: 20px;

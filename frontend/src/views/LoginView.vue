@@ -302,7 +302,7 @@ const goBack = () => {
 
 .google-btn {
   margin-bottom: 12px;
-  background: rgba(255, 252, 248, 0.88) !important;
+  background: var(--readaria-elevated) !important;
   color: var(--readaria-ink) !important;
   border-color: var(--readaria-border) !important;
 }
@@ -323,11 +323,11 @@ const goBack = () => {
 }
 
 .van-cell-group {
-  background: rgba(255, 252, 248, 0.88);
+  background: var(--readaria-surface);
   border-radius: 22px;
   overflow: hidden;
   border: 1px solid var(--readaria-border);
-  box-shadow: 0 18px 40px rgba(64, 45, 31, 0.08);
+  box-shadow: var(--readaria-card-shadow);
 }
 
 :deep(.van-button--primary) {

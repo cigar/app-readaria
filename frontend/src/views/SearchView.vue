@@ -300,16 +300,16 @@ export default {
 <style scoped>
 .search-view {
   min-height: 100vh;
-  background: #f7f8fa;
+  background: var(--readaria-paper);
 }
 
 .search-bar {
-  background: white;
+  background: var(--readaria-surface);
   padding-bottom: 8px;
 }
 
 .search-history {
-  background: white;
+  background: var(--readaria-surface);
   margin-top: 8px;
   padding: 16px;
 }
@@ -324,11 +324,11 @@ export default {
 .history-title {
   font-size: 14px;
   font-weight: 600;
-  color: #323233;
+  color: var(--readaria-ink);
 }
 
 .history-header .van-icon {
-  color: #969799;
+  color: var(--readaria-muted);
   cursor: pointer;
 }
 
@@ -354,7 +354,7 @@ export default {
 
 .results-count {
   font-size: 14px;
-  color: #646566;
+  color: var(--readaria-muted);
   margin-bottom: 12px;
   padding: 0 4px;
 }
@@ -366,21 +366,22 @@ export default {
 }
 
 .result-card {
-  background: white;
+  background: var(--readaria-surface);
+  border: 1px solid var(--readaria-border);
   padding: 16px;
-  border-radius: 8px;
+  border-radius: 14px;
   cursor: pointer;
   transition: all 0.3s;
 }
 
 .result-card:active {
-  background: #f7f8fa;
+  background: var(--readaria-elevated);
 }
 
 .result-title {
   font-size: 16px;
   font-weight: 600;
-  color: #323233;
+  color: var(--readaria-ink);
   margin: 0 0 8px 0;
   line-height: 1.5;
   display: -webkit-box;
@@ -391,7 +392,7 @@ export default {
 
 .result-summary {
   font-size: 14px;
-  color: #646566;
+  color: var(--readaria-muted);
   line-height: 1.6;
   margin-bottom: 8px;
   display: -webkit-box;
@@ -405,18 +406,18 @@ export default {
   display: flex;
   gap: 12px;
   font-size: 12px;
-  color: #969799;
+  color: var(--readaria-muted);
 }
 
 .meta-source {
-  color: #1989fa;
+  color: var(--readaria-accent);
   font-weight: 500;
 }
 
 .result-title :deep(.highlight),
 .result-summary :deep(.highlight) {
-  color: #ee0a24;
-  background-color: #fff3e0;
+  color: var(--readaria-accent);
+  background-color: var(--readaria-accent-soft);
   padding: 0 2px;
   border-radius: 2px;
   font-weight: 600;

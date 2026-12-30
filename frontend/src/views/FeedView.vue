@@ -1124,7 +1124,7 @@ const emptyStateDescription = computed(() => {
 }
 
 .skeleton-card {
-  background: rgba(255, 252, 248, 0.9);
+  background: var(--readaria-surface);
   margin: 12px;
   padding: 16px;
   border-radius: 18px;
@@ -1143,8 +1143,8 @@ const emptyStateDescription = computed(() => {
   padding: 10px 12px;
   border-radius: 18px;
   border: 1px solid var(--readaria-border);
-  background: rgba(255, 252, 248, 0.92);
-  box-shadow: 0 6px 18px rgba(64, 45, 31, 0.05);
+  background: var(--readaria-surface);
+  box-shadow: var(--readaria-card-shadow);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1239,9 +1239,9 @@ const emptyStateDescription = computed(() => {
 .starter-card {
   padding: 16px;
   border-radius: 18px;
-  background: rgba(255, 252, 248, 0.94);
+  background: var(--readaria-surface);
   border: 1px solid var(--readaria-border);
-  box-shadow: 0 6px 18px rgba(64, 45, 31, 0.05);
+  box-shadow: var(--readaria-card-shadow);
 }
 
 .starter-card.playing {
@@ -1289,7 +1289,7 @@ const emptyStateDescription = computed(() => {
 
 .soft-feed-btn {
   min-height: 44px;
-  background: rgba(255, 252, 248, 0.85) !important;
+  background: var(--readaria-elevated) !important;
   border-color: var(--readaria-border) !important;
   color: var(--readaria-navy) !important;
 }
@@ -1298,9 +1298,9 @@ const emptyStateDescription = computed(() => {
   margin: 14px 12px 12px;
   padding: 18px;
   border-radius: 24px;
-  background: rgba(255, 251, 245, 0.9);
+  background: var(--readaria-surface);
   border: 1px solid var(--readaria-border);
-  box-shadow: 0 16px 34px rgba(66, 49, 33, 0.08);
+  box-shadow: var(--readaria-card-shadow);
 }
 
 .overview-kicker,
@@ -1382,9 +1382,9 @@ const emptyStateDescription = computed(() => {
   margin: 8px 12px 14px;
   padding: 18px;
   border-radius: 24px;
-  background: rgba(255, 252, 248, 0.92);
+  background: var(--readaria-surface);
   border: 1px solid var(--readaria-border);
-  box-shadow: 0 18px 40px rgba(64, 45, 31, 0.08);
+  box-shadow: var(--readaria-card-shadow);
 }
 
 .featured-title {
@@ -1628,12 +1628,12 @@ const emptyStateDescription = computed(() => {
   display: flex;
   align-items: center;
   gap: 16px;
-  background: rgba(255, 252, 248, 0.88);
+  background: var(--readaria-surface);
   border-radius: 22px;
   padding: 20px 18px;
   cursor: pointer;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 0 16px 34px rgba(66, 49, 33, 0.08);
+  box-shadow: var(--readaria-card-shadow);
   border: 1px solid var(--readaria-border);
   position: relative;
   overflow: hidden;

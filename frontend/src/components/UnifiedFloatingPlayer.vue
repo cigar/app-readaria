@@ -206,12 +206,12 @@ const stopPlayer = () => {
   left: 12px;
   right: 12px;
   height: 58px;
-  background: rgba(255, 252, 248, 0.92);
+  background: var(--readaria-glass);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--readaria-border);
   border-radius: 18px;
-  box-shadow: 0 12px 28px rgba(64, 45, 31, 0.14);
+  box-shadow: var(--readaria-card-shadow);
   z-index: 1000;
   display: flex;
   align-items: center;

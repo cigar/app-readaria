@@ -120,12 +120,12 @@ const viewArticle = (article) => {
 
 .skeleton-card,
 .article-card {
-  background: rgba(255, 250, 243, 0.92);
+  background: var(--readaria-surface);
   margin: 12px;
   padding: 16px;
   border-radius: 22px;
   border: 1px solid var(--readaria-border);
-  box-shadow: 0 14px 30px rgba(64, 45, 31, 0.08);
+  box-shadow: var(--readaria-card-shadow);
 }
 
 .article-header {

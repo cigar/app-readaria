@@ -381,13 +381,13 @@ const onRefresh = async () => {
 .listen-card {
   border: 1px solid var(--readaria-border);
   border-radius: 26px;
-  background: rgba(255, 252, 248, 0.9);
-  box-shadow: 0 16px 34px rgba(66, 49, 33, 0.08);
+  background: var(--readaria-surface);
+  box-shadow: var(--readaria-card-shadow);
   padding: 18px;
 }
 
 .listen-card--accent {
-  background: linear-gradient(180deg, rgba(199, 91, 57, 0.12), rgba(255, 252, 248, 0.92));
+  background: linear-gradient(180deg, var(--readaria-accent-soft), var(--readaria-surface));
 }
 
 .section-kicker {
@@ -449,7 +449,7 @@ const onRefresh = async () => {
 }
 
 .soft-button {
-  background: rgba(255, 252, 248, 0.76) !important;
+  background: var(--readaria-elevated) !important;
   border-color: var(--readaria-border) !important;
   color: var(--readaria-navy) !important;
 }
@@ -479,7 +479,7 @@ const onRefresh = async () => {
 
 /* 滑动删除时遮挡底层操作按钮，需要不透明背景 */
 .queue-list .queue-item {
-  background: #fdf9f3;
+  background: var(--readaria-surface);
 }
 
 .queue-play-btn {
@@ -487,7 +487,7 @@ const onRefresh = async () => {
   height: 44px;
   border-radius: 50%;
   border: 1px solid var(--readaria-border);
-  background: rgba(255, 252, 248, 0.9);
+  background: var(--readaria-elevated);
   color: var(--readaria-accent);
   display: grid;
   place-items: center;

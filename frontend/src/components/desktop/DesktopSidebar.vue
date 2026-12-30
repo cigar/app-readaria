@@ -6,6 +6,7 @@ import { useUserStore } from '@/stores/userStore'
 import { useFeedStore } from '@/stores/feedStore'
 import { useDesktopArticleStore } from '@/stores/desktopArticleStore'
 import { useBreakpoint } from '@/composables/useBreakpoint'
+import { useThemeMode } from '@/composables/useThemeMode'
 import { isTypingTarget } from '@/utils/keyboard'
 import { getFaviconUrl } from '@/config/recommendedFeeds'
 import ShortcutHelpOverlay from './ShortcutHelpOverlay.vue'
@@ -16,6 +17,7 @@ const userStore = useUserStore()
 const feedStore = useFeedStore()
 const desktopArticleStore = useDesktopArticleStore()
 const { isDesktop } = useBreakpoint()
+const { themeLabel, cycleTheme } = useThemeMode()
 const helpVisible = ref(false)
 
 const sections = [
@@ -122,6 +124,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       <div class="sidebar-user" :title="userStore.user?.email || ''">
         {{ userStore.user?.username || userStore.user?.email || '—' }}
       </div>
+      <button class="sidebar-item" @click="cycleTheme(); $event.currentTarget?.blur()">
+        <span class="sidebar-icon">🌗</span>
+        <span>外观：{{ themeLabel }}</span>
+      </button>
       <button class="sidebar-item" @click="onLogout($event)">{{ $t('desktop.logout') }}</button>
     </div>
     <ShortcutHelpOverlay v-if="helpVisible" @close="helpVisible = false" />

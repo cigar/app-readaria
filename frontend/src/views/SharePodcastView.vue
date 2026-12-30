@@ -392,7 +392,7 @@ const metaLabel = computed(() => {
   margin: 0;
 }
 .sp-player {
-  background: rgba(255, 252, 248, 0.9);
+  background: var(--readaria-surface);
   border-radius: 20px;
   padding: 20px;
   margin-bottom: 24px;
@@ -443,7 +443,7 @@ const metaLabel = computed(() => {
   color: var(--readaria-ink);
 }
 .sp-story-list {
-  background: rgba(255, 252, 248, 0.9);
+  background: var(--readaria-surface);
   border-radius: 16px;
   border: 1px solid var(--readaria-border);
   overflow: hidden;
@@ -487,7 +487,7 @@ const metaLabel = computed(() => {
   left: 0;
   right: 0;
   padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
-  background: rgba(255, 252, 248, 0.95);
+  background: var(--readaria-glass);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--readaria-border);
   z-index: 100;

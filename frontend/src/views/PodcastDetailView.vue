@@ -292,15 +292,15 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.podcast-detail { min-height: 100vh; min-height: 100dvh; background: linear-gradient(180deg, var(--readaria-paper) 0%, #f2eadf 100%); padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px)); }
+.podcast-detail { min-height: 100vh; min-height: 100dvh; background: linear-gradient(180deg, var(--readaria-paper) 0%, var(--readaria-stone) 100%); padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px)); }
 .loading-container { display: flex; justify-content: center; align-items: center; height: 60vh; }
 .content { padding: 16px; }
-.podcast-header { text-align: center; padding: 24px 16px; background: rgba(255, 252, 248, 0.9); border-radius: 26px; margin-bottom: 16px; border: 1px solid var(--readaria-border); }
+.podcast-header { text-align: center; padding: 24px 16px; background: var(--readaria-surface); border-radius: 26px; margin-bottom: 16px; border: 1px solid var(--readaria-border); }
 .podcast-cover { width: 120px; height: 120px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--readaria-accent) 0%, #b55333 100%); color: white; border-radius: 20px; }
 .podcast-title { font-family: var(--readaria-serif); font-size: clamp(19px, 5.2vw, 23px); font-weight: 600; line-height: 1.25; margin: 0 0 8px 0; color: var(--readaria-ink); }
 .podcast-description { font-size: 14px; color: var(--readaria-muted); line-height: 1.6; margin: 0 0 12px 0; }
 .podcast-meta { display: flex; justify-content: center; gap: 16px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--readaria-muted); }
-.player-section { background: rgba(255, 252, 248, 0.9); border-radius: 26px; padding: 20px; margin-bottom: 16px; border: 1px solid var(--readaria-border); }
+.player-section { background: var(--readaria-surface); border-radius: 26px; padding: 20px; margin-bottom: 16px; border: 1px solid var(--readaria-border); }
 .progress-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; padding: 8px 0; }
 .time { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--readaria-muted); min-width: 45px; text-align: center; }
 .main-controls { display: flex; justify-content: center; align-items: center; gap: 28px; margin-bottom: 20px; }
