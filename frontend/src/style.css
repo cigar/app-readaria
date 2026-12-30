@@ -12,6 +12,8 @@
   --readaria-card-shadow: 0 10px 28px rgba(23, 33, 48, 0.06);
   --readaria-accent: #c75b39;
   --readaria-accent-soft: rgba(199, 91, 57, 0.12);
+  --readaria-cta-bg: #1b293a;
+  --readaria-cta-fg: #fbf7f0;
   --readaria-muted: rgba(23, 33, 48, 0.68);
   --readaria-border: rgba(23, 33, 48, 0.1);
   --readaria-serif: Georgia, "Times New Roman", "Songti SC", serif;
@@ -39,6 +41,8 @@ html[data-theme="dark"] {
   --readaria-card-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
   --readaria-accent: #e07652;
   --readaria-accent-soft: rgba(224, 118, 82, 0.18);
+  --readaria-cta-bg: #e07652;
+  --readaria-cta-fg: #fffaf3;
   --readaria-muted: rgba(237, 230, 219, 0.66);
   --readaria-border: rgba(237, 230, 219, 0.11);
 

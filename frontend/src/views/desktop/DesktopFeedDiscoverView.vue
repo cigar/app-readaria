@@ -109,7 +109,7 @@ const subscribeOne = async (feed) => {
   padding: 8px 16px; border: 1px solid var(--readaria-border); border-radius: 8px;
   background: var(--readaria-surface); font-size: 13px; color: var(--readaria-ink); cursor: pointer;
 }
-.btn.primary { background: var(--readaria-navy); border-color: var(--readaria-navy); color: var(--readaria-paper); }
+.btn.primary { background: var(--readaria-cta-bg); border-color: var(--readaria-cta-bg); color: var(--readaria-cta-fg); }
 .btn.small { padding: 6px 14px; font-size: 12px; }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .discover-category { margin-bottom: 28px; }

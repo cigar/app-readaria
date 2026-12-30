@@ -795,8 +795,8 @@ onMounted(() => {
   padding: 0 14px;
   border-radius: 999px;
   border: none;
-  background: var(--readaria-navy);
-  color: var(--readaria-paper);
+  background: var(--readaria-cta-bg);
+  color: var(--readaria-cta-fg);
   font-size: 12px;
   font-weight: 600;
   display: inline-flex;
@@ -956,8 +956,8 @@ onMounted(() => {
 
 .action-primary {
   border: none;
-  background: var(--readaria-navy);
-  color: var(--readaria-paper);
+  background: var(--readaria-cta-bg);
+  color: var(--readaria-cta-fg);
 }
 
 .action-primary.playing {

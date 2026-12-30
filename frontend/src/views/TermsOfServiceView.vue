@@ -82,31 +82,32 @@ const router = useRouter()
 <style scoped>
 .legal-page {
   min-height: 100vh;
-  background: #fff;
+  background: var(--readaria-paper);
 }
 
 .legal-content {
   padding: 16px 20px 40px;
-  color: #323233;
+  color: var(--readaria-ink);
   line-height: 1.7;
 }
 
 .legal-content h1 {
   font-size: 22px;
   margin-bottom: 4px;
+  color: var(--readaria-ink);
 }
 
 .legal-content h2 {
   font-size: 17px;
   margin-top: 24px;
   margin-bottom: 8px;
-  color: #1a1a1a;
+  color: var(--readaria-ink);
 }
 
 .legal-content p {
   font-size: 14px;
   margin-bottom: 10px;
-  color: #646566;
+  color: var(--readaria-muted);
 }
 
 .legal-content ul {
@@ -116,7 +117,7 @@ const router = useRouter()
 
 .legal-content li {
   font-size: 14px;
-  color: #646566;
+  color: var(--readaria-muted);
   margin-bottom: 4px;
 }
 

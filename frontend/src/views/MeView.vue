@@ -675,7 +675,7 @@ const handleImportOpml = async (event) => {
   margin: 12px;
   padding: 14px 16px;
   border-radius: 22px;
-  background: linear-gradient(135deg, var(--readaria-navy) 0%, #1e3a5f 100%);
+  background: linear-gradient(135deg, #1b293a 0%, #1e3a5f 100%);
   color: white;
   box-shadow: 0 14px 30px rgba(23, 33, 48, 0.18);
   cursor: pointer;

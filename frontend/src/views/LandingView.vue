@@ -4,10 +4,13 @@
       <nav class="landing-nav">
         <span class="brand">Readaria</span>
         <div class="nav-actions">
-          <button class="lang-switch" @click="toggleLocale">
+          <button class="lang-switch" type="button" @click="cycleTheme">
+            {{ themeLabel }}
+          </button>
+          <button class="lang-switch" type="button" @click="toggleLocale">
             EN / 中文
           </button>
-          <button class="nav-link" @click="goToLogin">{{ $t('landing.signIn') }}</button>
+          <button class="nav-link" type="button" @click="goToLogin">{{ $t('landing.signIn') }}</button>
         </div>
       </nav>
 
@@ -232,11 +235,13 @@ import { ref, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { setLocale } from '@/i18n'
+import { useThemeMode } from '@/composables/useThemeMode'
 import { useDemoAudio } from '@/composables/useDemoAudio'
 import { trackLandingViewed } from '@/utils/analytics'
 
 const router = useRouter()
 const { locale } = useI18n()
+const { themeLabel, cycleTheme } = useThemeMode()
 
 const { play: playAudio, stop: stopAudio, isPlaying, currentSrc } = useDemoAudio()
 
@@ -367,19 +372,20 @@ watch(isPlaying, (playing) => {
 
 .lang-switch {
   border: 1px solid var(--readaria-border);
-  background: rgba(255, 252, 248, 0.56);
+  background: var(--readaria-surface);
   color: var(--readaria-ink);
   font-size: 13px;
   font-weight: 600;
-  padding: 6px 14px;
+  padding: 6px 12px;
   border-radius: 999px;
   cursor: pointer;
   transition: all 0.2s ease;
+  white-space: nowrap;
 }
 
 .lang-switch:hover {
-  background: rgba(255, 252, 248, 0.88);
-  border-color: var(--readaria-muted);
+  background: var(--readaria-elevated);
+  border-color: var(--readaria-accent);
 }
 
 .nav-link {
@@ -453,28 +459,28 @@ watch(isPlaying, (playing) => {
 }
 
 .secondary-btn {
-  background: rgba(255, 252, 248, 0.72) !important;
+  background: var(--readaria-surface) !important;
   border-color: var(--readaria-border) !important;
-  color: var(--readaria-navy) !important;
+  color: var(--readaria-ink) !important;
 }
 
 .audience-row span {
   padding: 8px 12px;
   border-radius: 999px;
-  background: rgba(255, 252, 248, 0.56);
+  background: var(--readaria-surface);
   border: 1px solid var(--readaria-border);
   color: var(--readaria-muted);
   font-size: 12px;
 }
 
 .product-mock {
-  background: rgba(255, 251, 245, 0.92);
+  background: var(--readaria-surface);
   border: 1px solid var(--readaria-border);
   border-radius: 32px;
   padding: 22px;
   display: grid;
   gap: 18px;
-  box-shadow: 0 28px 80px rgba(64, 45, 31, 0.18);
+  box-shadow: var(--readaria-card-shadow);
 }
 
 .mock-topbar,
@@ -501,7 +507,7 @@ watch(isPlaying, (playing) => {
 }
 
 .mock-list {
-  background: rgba(255, 252, 248, 0.88);
+  background: var(--readaria-elevated);
   border: 1px solid var(--readaria-border);
   border-radius: 24px;
   padding: 14px;
@@ -525,13 +531,13 @@ watch(isPlaying, (playing) => {
   display: grid;
   place-items: center;
   background: var(--readaria-accent-soft);
-  color: #b55333;
+  color: var(--readaria-accent);
   font-size: 13px;
   flex-shrink: 0;
 }
 
 .round-token--soft {
-  background: rgba(23, 33, 48, 0.06);
+  background: var(--readaria-stone);
   color: var(--readaria-muted);
 }
 
@@ -540,7 +546,7 @@ watch(isPlaying, (playing) => {
   border-radius: 999px;
   padding: 12px 16px;
   background: var(--readaria-accent-soft);
-  color: #b55333;
+  color: var(--readaria-accent);
   font-size: 13px;
 }
 
@@ -567,8 +573,9 @@ watch(isPlaying, (playing) => {
   margin: 0 20px 0;
   padding: 42px 24px;
   border-radius: 28px;
-  background: rgba(255, 251, 245, 0.76);
+  background: var(--readaria-surface);
   border: 1px solid var(--readaria-border);
+  box-shadow: var(--readaria-card-shadow);
   text-align: center;
   display: grid;
   justify-items: center;
@@ -647,7 +654,7 @@ watch(isPlaying, (playing) => {
 }
 
 .screen {
-  background: linear-gradient(180deg, #fbf7f0, #f4ede3);
+  background: linear-gradient(180deg, var(--readaria-paper), var(--readaria-stone));
   border-radius: 28px;
   overflow: hidden;
   position: relative;
@@ -694,7 +701,7 @@ watch(isPlaying, (playing) => {
   padding: 8px 12px;
   border-radius: 999px;
   border: 1px solid var(--readaria-border);
-  background: rgba(255, 252, 248, 0.56);
+  background: var(--readaria-surface);
   font-size: 13px;
   font-weight: 600;
   color: var(--readaria-muted);
@@ -703,9 +710,9 @@ watch(isPlaying, (playing) => {
 }
 
 .demo-tabs button.active {
-  background: var(--readaria-navy);
-  color: #f8f2e8;
-  border-color: var(--readaria-navy);
+  background: var(--readaria-cta-bg);
+  color: var(--readaria-cta-fg);
+  border-color: var(--readaria-cta-bg);
 }
 
 .demo-tab-panel {
@@ -717,7 +724,7 @@ watch(isPlaying, (playing) => {
 }
 
 .demo-article-card {
-  background: rgba(255, 252, 248, 0.88);
+  background: var(--readaria-surface);
   border: 1px solid var(--readaria-border);
   border-radius: 16px;
   padding: 14px;
@@ -745,8 +752,8 @@ watch(isPlaying, (playing) => {
   height: 32px;
   border-radius: 50%;
   border: none;
-  background: var(--readaria-navy);
-  color: #f8f2e8;
+  background: var(--readaria-cta-bg);
+  color: var(--readaria-cta-fg);
   font-size: 12px;
   display: grid;
   place-items: center;
@@ -794,7 +801,7 @@ watch(isPlaying, (playing) => {
 .demo-podcast-cover {
   height: 180px;
   border-radius: 20px;
-  background: radial-gradient(circle at center, rgba(27, 41, 58, 0.08), rgba(27, 41, 58, 0.02));
+  background: radial-gradient(circle at center, var(--readaria-accent-soft), transparent);
   display: grid;
   place-items: center;
   position: relative;
@@ -805,8 +812,8 @@ watch(isPlaying, (playing) => {
   width: 90px;
   height: 90px;
   border-radius: 50%;
-  border: 6px solid rgba(27, 41, 58, 0.92);
-  box-shadow: 0 0 0 8px rgba(199, 91, 57, 0.12);
+  border: 6px solid var(--readaria-accent);
+  box-shadow: 0 0 0 8px var(--readaria-accent-soft);
   display: grid;
   place-items: center;
   transition: box-shadow 0.3s ease;
@@ -819,7 +826,7 @@ watch(isPlaying, (playing) => {
 .demo-podcast-ring .ring-icon::before {
   content: '▶';
   font-size: 22px;
-  color: rgba(27, 41, 58, 0.92);
+  color: var(--readaria-accent);
   margin-left: 3px;
 }
 
@@ -867,8 +874,8 @@ watch(isPlaying, (playing) => {
   padding: 12px 24px;
   border-radius: 999px;
   border: none;
-  background: var(--readaria-navy);
-  color: #f8f2e8;
+  background: var(--readaria-cta-bg);
+  color: var(--readaria-cta-fg);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -882,7 +889,7 @@ watch(isPlaying, (playing) => {
 }
 
 .demo-chat-item {
-  background: rgba(255, 252, 248, 0.88);
+  background: var(--readaria-surface);
   border: 1px solid var(--readaria-border);
   border-radius: 14px;
   overflow: hidden;
@@ -915,7 +922,7 @@ watch(isPlaying, (playing) => {
   height: 22px;
   border-radius: 50%;
   background: var(--readaria-accent-soft);
-  color: #b55333;
+  color: var(--readaria-accent);
   font-size: 11px;
   font-weight: 700;
   display: grid;
@@ -931,7 +938,7 @@ watch(isPlaying, (playing) => {
 
 .demo-answer {
   padding: 0 14px 14px 46px;
-  border-top: 1px solid rgba(23, 33, 48, 0.06);
+  border-top: 1px solid var(--readaria-border);
 }
 
 .demo-answer p {
@@ -957,8 +964,8 @@ watch(isPlaying, (playing) => {
   padding: 10px 20px;
   border-radius: 999px;
   border: none;
-  background: rgba(199, 91, 57, 0.12);
-  color: #b55333;
+  background: var(--readaria-accent-soft);
+  color: var(--readaria-accent);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;

@@ -802,8 +802,8 @@ const onSeek = (value) => {
   height: 68px;
   border-radius: 50%;
   border: none;
-  background: var(--readaria-navy);
-  color: var(--readaria-paper);
+  background: var(--readaria-cta-bg);
+  color: var(--readaria-cta-fg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -947,9 +947,9 @@ const onSeek = (value) => {
 }
 
 .speed-pill.active {
-  background: var(--readaria-navy);
-  border-color: var(--readaria-navy);
-  color: var(--readaria-paper);
+  background: var(--readaria-cta-bg);
+  border-color: var(--readaria-cta-bg);
+  color: var(--readaria-cta-fg);
 }
 
 .playlist-sheet {

@@ -1345,8 +1345,8 @@ const emptyStateDescription = computed(() => {
 }
 
 .featured-button--primary {
-  background: var(--readaria-navy);
-  color: var(--readaria-paper);
+  background: var(--readaria-cta-bg);
+  color: var(--readaria-cta-fg);
 }
 
 .quick-filter-row {

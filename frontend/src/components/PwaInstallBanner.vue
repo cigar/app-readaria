@@ -120,7 +120,7 @@ onUnmounted(() => {
   left: 12px;
   right: 12px;
   z-index: 2000;
-  background: linear-gradient(135deg, var(--readaria-navy) 0%, #1e3a5f 100%);
+  background: linear-gradient(135deg, #1b293a 0%, #1e3a5f 100%);
   border-radius: 16px;
   padding: 14px 16px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);

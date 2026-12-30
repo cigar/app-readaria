@@ -154,7 +154,7 @@ const viewFeedArticles = (feed) => router.push({ name: 'feed', query: { source: 
 }
 .btn:hover { border-color: var(--readaria-accent); }
 .btn.primary {
-  background: var(--readaria-navy); border-color: var(--readaria-navy); color: var(--readaria-paper);
+  background: var(--readaria-cta-bg); border-color: var(--readaria-cta-bg); color: var(--readaria-cta-fg);
 }
 .btn.small { padding: 5px 12px; font-size: 12px; }
 .btn.danger { color: #b5443a; }
