@@ -280,7 +280,7 @@ class OMLXStudioService:
         if existing:
             return existing
 
-        curated = CuratedNewsService(db_manager=db_manager).get_daily_curated(issue_date=day)
+        curated = CuratedNewsService(db_manager=db_manager, rss_fetcher=None).get_daily_curated(issue_date=day)
         articles_by_topic = curated.get("articles_by_topic") or {}
         headlines = []
         for topic_id, arts in articles_by_topic.items():
