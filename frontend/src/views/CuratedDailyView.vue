@@ -211,10 +211,12 @@
                 <button
                   type="button"
                   class="action-primary"
-                  :class="{ playing: isArticlePlaying(article) }"
+                  :class="{ playing: isArticlePlaying(article) || isArticleLoading(article) }"
+                  :disabled="isArticleLoading(article)"
                   @click="handlePlayArticle(article)"
                 >
-                  <svg v-if="isArticlePlaying(article)" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                  <van-loading v-if="isArticleLoading(article)" size="14" color="#fbf7f0" />
+                  <svg v-else-if="isArticlePlaying(article)" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
                     <rect x="6" y="5" width="4" height="14" rx="1" />
                     <rect x="14" y="5" width="4" height="14" rx="1" />
                   </svg>
@@ -222,7 +224,7 @@
                     <path d="M8 5.14v14l11-7-11-7z" />
                   </svg>
                   <span>
-                    {{ isArticlePlaying(article) ? '暂停朗读' : `${activeVoiceName} 朗读` }}
+                    {{ isArticleLoading(article) ? '准备音频...' : isArticlePlaying(article) ? '暂停朗读' : `${activeVoiceName} 朗读` }}
                   </span>
                 </button>
 
@@ -300,9 +302,14 @@
           <h3>🎙️ {{ dialogueStore.activeDialogue?.podcast_title || 'NotebookLM 双人播客' }}</h3>
           <van-icon name="cross" size="18" @click="dialogueStore.isSheetOpen = false" />
         </div>
-        <div v-if="dialogueStore.activeDialogue" class="dialogue-body">
-          <!-- 自定义播控栏（支持 -5s / 播放暂停 / 倍速 / 最小化后台继续播） -->
+        <div v-if="dialogueStore.isPreparingScript" class="dialogue-loading-state">
+          <van-loading size="28" color="var(--readaria-accent)" />
+          <p>Jack &amp; Rose 正在为你准备双人播客对话...</p>
+        </div>
+        <div v-else-if="dialogueStore.activeDialogue" class="dialogue-body">
+          <!-- 原生级播控栏（上一轮 / -5s / 播放暂停 / 下一轮 / 倍速 / 后台播） -->
           <div class="dialogue-controls-bar">
+            <button type="button" class="dlg-ctrl-btn" aria-label="上一句" @click="dialogueStore.stepTurn(-1)">⏮</button>
             <button type="button" class="dlg-ctrl-btn" @click="dialogueStore.seekRelative(-5)">-5s</button>
             <button
               type="button"
@@ -311,17 +318,27 @@
               @click="dialogueStore.togglePlayPause()"
             >
               <van-loading v-if="dialogueStore.isLoading" size="16" color="#fbf7f0" />
-              <span v-else>{{ dialogueStore.isPlaying ? '暂停' : '继续播放' }}</span>
+              <span v-else>{{ dialogueStore.isPlaying ? '暂停' : '播放' }}</span>
             </button>
+            <button type="button" class="dlg-ctrl-btn" aria-label="下一句" @click="dialogueStore.stepTurn(1)">⏭</button>
             <button type="button" class="dlg-ctrl-btn" @click="dialogueStore.cycleSpeed()">
               {{ dialogueStore.playbackRate }}x
             </button>
             <button type="button" class="dlg-ctrl-btn" @click="dialogueStore.isSheetOpen = false">
-              后台播
+              后台
             </button>
           </div>
-          <div class="dlg-progress-track">
-            <div class="dlg-progress-fill" :style="{ width: `${dialogueStore.progress}%` }"></div>
+          <div class="dlg-slider-wrap">
+            <van-slider
+              :model-value="dialogueStore.progress"
+              :min="0"
+              :max="100"
+              bar-height="4px"
+              button-size="14px"
+              active-color="#c75b39"
+              inactive-color="rgba(23, 33, 48, 0.14)"
+              @change="(val) => dialogueStore.seekToPercent(val)"
+            />
           </div>
           <p class="dialogue-hint">
             {{ dialogueStore.isTurnStreaming ? '⚡ 2 秒流式边合成边播 · 点任意对话可立即跳播' : '点任意对话可立即跳播 · 收起弹窗可后台边听边逛' }}
@@ -525,27 +542,42 @@ async function handleCyclePlayMode() {
   showToast(`播放模式：${playModeLabel.value}`)
 }
 
+const loadingArticleId = ref(null)
+
+function isArticleLoading(article) {
+  if (loadingArticleId.value === article.id) return true
+  return isArticleActive(article) && playerStore.isLoadingAudio
+}
+
 async function handlePlayArticle(article) {
   if (isArticleActive(article)) {
     playerStore.togglePlayPause()
     return
   }
+  // 同步响应：不阻塞等待 prepareArticleTTS，直接保持 iOS Safari 用户手势上下文立即启动流式播放
   activateAudioSource('article')
+  loadingArticleId.value = article.id
   try {
-    await prepareArticleTTS(article.id, playerStore.selectedVoiceId)
-  } catch {
-    // Fallback to playerStore local/standard TTS pipeline
+    await playerStore.playArticle(article)
+    recordStudyActivity('listen', 1).catch(() => {})
+  } finally {
+    if (loadingArticleId.value === article.id) {
+      loadingArticleId.value = null
+    }
   }
-  await playerStore.playArticle(article)
-  recordStudyActivity('listen', 1).catch(() => {})
 }
 
 async function playAllInTopic() {
   if (!currentArticles.value.length) return
   activateAudioSource('article')
   playerStore.setPlayMode('sequential')
-  await playerStore.playFromList(currentArticles.value, 0)
-  recordStudyActivity('listen', 1).catch(() => {})
+  loadingArticleId.value = currentArticles.value[0]?.id || null
+  try {
+    await playerStore.playFromList(currentArticles.value, 0)
+    recordStudyActivity('listen', 1).catch(() => {})
+  } finally {
+    loadingArticleId.value = null
+  }
 }
 
 function openStudy(articleId) {
@@ -562,9 +594,15 @@ watch(
 )
 
 async function handleOpenDialogue(article) {
+  // 1. 同步在点击手势内解锁 iOS Safari 音频上下文，防止异步返回后被拦截
+  dialogueStore.primeAudioGesture()
+  activateAudioSource('dialogue')
   dialogueLoadingId.value = article.id
   dialogueAnswer.value = null
   dialogueQuestion.value = ''
+  // 2. 0ms 乐观展开弹窗，像原生 App 一样即时响应
+  dialogueStore.isPreparingScript = true
+  dialogueStore.isSheetOpen = true
   try {
     const res = await generateDialogueScript({
       article_id: article.id,
@@ -572,9 +610,12 @@ async function handleOpenDialogue(article) {
       reading_level: learningStats.value.level || 'B2'
     })
     const dialogue = res?.data || res
+    dialogueStore.isPreparingScript = false
     recordStudyActivity('listen', 1).catch(() => {})
     await dialogueStore.startDialogue(dialogue, true)
   } catch (err) {
+    dialogueStore.isPreparingScript = false
+    dialogueStore.isSheetOpen = false
     showToast(err?.response?.data?.detail || '双人播客生成失败，请稍后重试')
   } finally {
     dialogueLoadingId.value = null
@@ -582,6 +623,8 @@ async function handleOpenDialogue(article) {
 }
 
 async function handlePlayMorningBriefing() {
+  dialogueStore.primeAudioGesture()
+  activateAudioSource('dialogue')
   if (morningBriefing.value) {
     dialogueAnswer.value = null
     dialogueQuestion.value = ''
@@ -590,15 +633,20 @@ async function handlePlayMorningBriefing() {
     return
   }
   morningLoading.value = true
+  dialogueStore.isPreparingScript = true
+  dialogueStore.isSheetOpen = true
   try {
     const res = await generateMorningBriefing()
     const data = res?.data || res
+    dialogueStore.isPreparingScript = false
     if (data?.briefing) {
       morningBriefing.value = data.briefing
       recordStudyActivity('listen', 1).catch(() => {})
       await dialogueStore.startDialogue(data.briefing, true)
     }
   } catch (err) {
+    dialogueStore.isPreparingScript = false
+    dialogueStore.isSheetOpen = false
     showToast(err?.response?.data?.detail || '每日早报生成失败，请稍后重试')
   } finally {
     morningLoading.value = false
@@ -1153,6 +1201,20 @@ onMounted(() => {
   height: 100%;
   background: var(--readaria-accent);
   transition: width 0.2s linear;
+}
+
+.dlg-slider-wrap {
+  padding: 6px 4px;
+}
+
+.dialogue-loading-state {
+  padding: 36px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--readaria-muted);
+  font-size: 14px;
 }
 
 .dialogue-turns {

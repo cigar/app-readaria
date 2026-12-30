@@ -411,7 +411,7 @@ import {
   visionImportImage
 } from '@/api/omlx'
 import { isTypingTarget } from '@/utils/keyboard'
-import { activateAudioSource, registerAudioSource } from '@/composables/useAudioCoordinator'
+import { activateAudioSource, registerAudioSource, unlockAudioElement } from '@/composables/useAudioCoordinator'
 
 const route = useRoute()
 const articleId = computed(() => (route.query.articleId ? Number(route.query.articleId) : null))
@@ -666,15 +666,20 @@ async function playVisionDialogue() {
   }
 }
 
+function getOrCreateInlineAudio() {
+  if (!inlineAudioPlayer) {
+    inlineAudioPlayer = new Audio()
+    inlineAudioPlayer.preload = 'auto'
+  }
+  return inlineAudioPlayer
+}
+
 async function playAudioBlob(blob) {
   activateAudioSource('inline')
-  if (inlineAudioPlayer) {
-    inlineAudioPlayer.pause()
-    inlineAudioPlayer = null
-  }
+  const audio = getOrCreateInlineAudio()
+  audio.pause()
   const url = URL.createObjectURL(blob instanceof Blob ? blob : new Blob([blob], { type: 'audio/mpeg' }))
-  const audio = new Audio(url)
-  inlineAudioPlayer = audio
+  audio.src = url
   audio.onended = () => URL.revokeObjectURL(url)
   await audio.play()
 }
@@ -685,6 +690,7 @@ registerAudioSource('inline', () => {
 
 async function playInlineSentence(idx, sentenceText) {
   if (playingSentenceIndex.value === idx) return
+  unlockAudioElement(getOrCreateInlineAudio())
   playingSentenceIndex.value = idx
   focusedSentenceIndex.value = idx
   try {
@@ -699,6 +705,7 @@ async function playInlineSentence(idx, sentenceText) {
 
 async function playVocabAudio(item) {
   if (playingVocabId.value === item.id) return
+  unlockAudioElement(getOrCreateInlineAudio())
   playingVocabId.value = item.id
   try {
     const text = item.context_sentence ? `${item.word}. ${item.context_sentence}` : item.word

@@ -4,6 +4,7 @@ import { speakSentenceAudio } from '@/api/omlx'
 import {
   activateAudioSource,
   registerAudioSource,
+  unlockAudioElement,
   updateMediaSession,
   updateMediaSessionPosition
 } from '@/composables/useAudioCoordinator'
@@ -14,6 +15,7 @@ export const useDialoguePlayerStore = defineStore('dialoguePlayer', () => {
   const isPlaying = ref(false)
   const isPaused = ref(false)
   const isLoading = ref(false)
+  const isPreparingScript = ref(false)
   const playbackRate = ref(1.0)
   const currentTime = ref(0)
   const duration = ref(0)
@@ -21,6 +23,24 @@ export const useDialoguePlayerStore = defineStore('dialoguePlayer', () => {
 
   let audioEl = null
   const turnAudioCache = new Map()
+
+  function primeAudioGesture() {
+    const el = ensureAudioEl()
+    unlockAudioElement(el)
+  }
+
+  function seekToPercent(pct) {
+    if (isTurnStreaming.value) {
+      const turns = activeDialogue.value?.turns || []
+      if (!turns.length) return
+      const idx = Math.min(turns.length - 1, Math.max(0, Math.floor((pct / 100) * turns.length)))
+      playStreamingTurn(idx)
+      return
+    }
+    const el = ensureAudioEl()
+    if (!Number.isFinite(el.duration) || el.duration <= 0) return
+    el.currentTime = (Math.min(100, Math.max(0, pct)) / 100) * el.duration
+  }
 
   const isTurnStreaming = computed(() => Boolean(activeDialogue.value && !activeDialogue.value.audio_url))
   const isActive = computed(() => Boolean(activeDialogue.value && (isPlaying.value || isPaused.value || isLoading.value)))
@@ -232,6 +252,7 @@ export const useDialoguePlayerStore = defineStore('dialoguePlayer', () => {
     isPlaying,
     isPaused,
     isLoading,
+    isPreparingScript,
     isActive,
     isTurnStreaming,
     playbackRate,
@@ -239,8 +260,10 @@ export const useDialoguePlayerStore = defineStore('dialoguePlayer', () => {
     duration,
     progress,
     isSheetOpen,
+    primeAudioGesture,
     startDialogue,
     seekToTurn,
+    seekToPercent,
     stepTurn,
     seekRelative,
     pause,

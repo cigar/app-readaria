@@ -7,6 +7,36 @@
 
 const activeSources = new Map()
 
+// 44-byte valid silent WAV (1 sample, 8kHz, mono) used to synchronously unlock iOS Safari audio inside tap gesture
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
+
+export function unlockAudioElement(audioEl) {
+  if (!audioEl || typeof audioEl.play !== 'function') return
+  try {
+    const prevSrc = audioEl.getAttribute('src')
+    if (!prevSrc) {
+      audioEl.src = SILENT_WAV_DATA_URI
+    }
+    audioEl.muted = true
+    const p = audioEl.play()
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        audioEl.pause()
+        audioEl.muted = false
+        if (!prevSrc) audioEl.removeAttribute('src')
+      }).catch(() => {
+        audioEl.muted = false
+      })
+    } else {
+      audioEl.pause()
+      audioEl.muted = false
+    }
+  } catch {
+    // non-blocking
+  }
+}
+
 export function registerAudioSource(id, pauseFn) {
   if (typeof pauseFn === 'function') {
     activeSources.set(id, pauseFn)
