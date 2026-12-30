@@ -31,6 +31,11 @@ class DialogueAskRequest(BaseModel):
     reading_level: str = "B2"
 
 
+class StudyActivityRequest(BaseModel):
+    activity_type: str = "listen"  # listen | study | vocab | shadowing
+    count: int = Field(default=1, ge=1, le=50)
+
+
 class BilingualLessonRequest(BaseModel):
     sentence: str = Field(..., min_length=1, max_length=1500)
     translation_zh: str = ""
@@ -85,11 +90,165 @@ def create_omlx_studio_router(
 
     @router.get("/dialogue-audio/{cache_key}")
     async def stream_dialogue_audio(cache_key: str):
-        safe_key = "".join(c for c in cache_key if c.isalnum())
+        safe_key = "".join(c for c in cache_key if c.isalnum() or c in ("_", "-"))
         audio_file = Path("audio_cache/dialogue") / f"{safe_key}.mp3"
         if not audio_file.exists():
             raise HTTPException(status_code=404, detail="Dialogue audio not found")
         return FileResponse(path=str(audio_file), media_type="audio/mpeg", filename=audio_file.name)
+
+    @router.post("/dialogue-script")
+    async def create_dialogue_script_fast(
+        payload: DialoguePodcastRequest,
+        current_user: dict = Depends(get_current_user),
+    ):
+        title = (payload.title or "").strip()
+        text = (payload.text or "").strip()
+        if payload.article_id and not text:
+            with db_manager.connection_scope():
+                with db_manager.pg_conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT title, content, summary FROM global_articles WHERE id = %s",
+                        (payload.article_id,),
+                    )
+                    row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Article not found")
+            title = title or (row[0] or "Daily Curated")
+            text = (row[1] or row[2] or row[0] or "").strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="Either article_id or text is required")
+        try:
+            return await studio.generate_dialogue_script_only(
+                title=title or "BlinkCast Dialogue",
+                text=text,
+                reading_level=payload.reading_level,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"双人播客脚本生成失败: {exc}")
+
+    @router.get("/morning-briefing")
+    async def get_morning_briefing(
+        issue_date: Optional[str] = None,
+        current_user: dict = Depends(get_current_user),
+    ):
+        cached = studio.get_cached_morning_briefing(issue_date)
+        if cached:
+            return {"ready": True, "briefing": cached}
+        return {"ready": False, "briefing": None}
+
+    @router.post("/morning-briefing/generate")
+    async def generate_morning_briefing(
+        issue_date: Optional[str] = None,
+        current_user: dict = Depends(get_current_user),
+    ):
+        try:
+            briefing = await studio.generate_daily_morning_briefing(
+                db_manager=db_manager,
+                issue_date=issue_date,
+            )
+            return {"ready": True, "briefing": briefing}
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"每日早报生成失败: {exc}")
+
+    def _ensure_study_log_table() -> None:
+        with db_manager.connection_scope():
+            with db_manager.pg_conn.cursor() as cur:
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS user_study_daily_logs (
+                        user_id TEXT NOT NULL,
+                        study_date DATE NOT NULL,
+                        actions_count INTEGER NOT NULL DEFAULT 0,
+                        articles_listened INTEGER NOT NULL DEFAULT 0,
+                        vocab_reviewed INTEGER NOT NULL DEFAULT 0,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        PRIMARY KEY (user_id, study_date)
+                    )
+                    """
+                )
+                db_manager.pg_conn.commit()
+
+    @router.post("/study-activity")
+    async def record_study_activity(
+        payload: StudyActivityRequest,
+        current_user: dict = Depends(get_current_user),
+    ):
+        from datetime import date
+
+        _ensure_study_log_table()
+        today = date.today().isoformat()
+        uid = str(current_user["id"])
+        inc_listen = payload.count if payload.activity_type == "listen" else 0
+        inc_vocab = payload.count if payload.activity_type == "vocab" else 0
+        with db_manager.connection_scope():
+            with db_manager.pg_conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO user_study_daily_logs (user_id, study_date, actions_count, articles_listened, vocab_reviewed)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (user_id, study_date) DO UPDATE SET
+                        actions_count = user_study_daily_logs.actions_count + EXCLUDED.actions_count,
+                        articles_listened = user_study_daily_logs.articles_listened + EXCLUDED.articles_listened,
+                        vocab_reviewed = user_study_daily_logs.vocab_reviewed + EXCLUDED.vocab_reviewed,
+                        updated_at = NOW()
+                    """,
+                    (uid, today, payload.count, inc_listen, inc_vocab),
+                )
+                db_manager.pg_conn.commit()
+        return {"ok": True, "study_date": today}
+
+    @router.get("/study-stats")
+    async def get_study_stats(current_user: dict = Depends(get_current_user)):
+        from datetime import date, timedelta
+
+        _ensure_study_log_table()
+        uid = str(current_user["id"])
+        today = date.today()
+        start_day = today - timedelta(days=6)
+        with db_manager.connection_scope():
+            with db_manager.pg_conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT study_date, actions_count, articles_listened, vocab_reviewed
+                    FROM user_study_daily_logs
+                    WHERE user_id = %s AND study_date >= %s
+                    ORDER BY study_date ASC
+                    """,
+                    (uid, (today - timedelta(days=30)).isoformat()),
+                )
+                rows = cur.fetchall()
+                cur.execute(
+                    "SELECT COUNT(*) FROM user_vocab_items WHERE user_id = %s AND mastery_level >= 3",
+                    (uid,),
+                )
+                mastered_count = int((cur.fetchone() or [0])[0])
+
+        by_day = {str(r[0]): {"actions": int(r[1]), "listened": int(r[2]), "vocab": int(r[3])} for r in rows}
+
+        # Compute streak (consecutive active days ending today or yesterday)
+        streak = 0
+        cursor = today
+        if cursor.isoformat() not in by_day:
+            cursor = today - timedelta(days=1)
+        while cursor.isoformat() in by_day and by_day[cursor.isoformat()]["actions"] > 0:
+            streak += 1
+            cursor -= timedelta(days=1)
+
+        heatmap_7d = []
+        for offset in range(7):
+            d = (start_day + timedelta(days=offset)).isoformat()
+            info = by_day.get(d, {"actions": 0, "listened": 0, "vocab": 0})
+            heatmap_7d.append({"date": d, "actions": info["actions"], "listened": info["listened"], "vocab": info["vocab"]})
+
+        today_info = by_day.get(today.isoformat(), {"actions": 0, "listened": 0, "vocab": 0})
+        return {
+            "streak_days": streak,
+            "mastered_vocab": mastered_count,
+            "today_actions": today_info["actions"],
+            "today_listened": today_info["listened"],
+            "today_vocab": today_info["vocab"],
+            "heatmap_7d": heatmap_7d,
+        }
 
     @router.post("/dialogue-ask")
     async def ask_dialogue_host(

@@ -181,6 +181,174 @@ class OMLXStudioService:
         meta_file.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
         return result
 
+    async def generate_dialogue_script_only(
+        self,
+        *,
+        title: str,
+        text: str,
+        reading_level: str = "B2",
+    ) -> Dict[str, Any]:
+        """Fast (~2s) script-only generation so frontend can start playing Turn 0 immediately."""
+        import json
+
+        cleaned_text = re.sub(r"\s+", " ", (text or "")).strip()[:4500]
+        if not cleaned_text:
+            raise ValueError("Article text is empty")
+
+        cache_key = hashlib.sha256(f"dlg_v1:{reading_level}:{title}:{cleaned_text[:1000]}".encode("utf-8")).hexdigest()[:24]
+        meta_file = self.dialogue_dir / f"{cache_key}.json"
+        script_file = self.dialogue_dir / f"{cache_key}_script.json"
+
+        # If full pre-merged audio already exists, return it with audio_url for instant play
+        if meta_file.exists() and (self.dialogue_dir / f"{cache_key}.mp3").exists():
+            cached = json.loads(meta_file.read_text(encoding="utf-8"))
+            cached["cached"] = True
+            return cached
+
+        if script_file.exists():
+            cached = json.loads(script_file.read_text(encoding="utf-8"))
+            cached["cached"] = True
+            return cached
+
+        prompt = (
+            f"You are creating a lively NotebookLM-style English learning podcast for a {reading_level} CEFR Chinese learner.\n"
+            f'Article title: "{title}"\n'
+            f'Article content: "{cleaned_text}"\n'
+            "Write a natural, engaging 8-turn conversation between two hosts: Jack (curious American male host) and Rose (insightful American female co-host).\n"
+            "Rules:\n"
+            "- Alternate speakers naturally (jack / rose), keep each turn 1-2 crisp spoken sentences (18-35 words).\n"
+            "- Explain key ideas clearly and naturally spotlight 2-3 useful words/phrases.\n"
+            'Return ONLY valid JSON with keys: podcast_title (string), turns (array of objects with keys: speaker ("jack" or "rose"), text (English spoken line), translation_zh (Simplified Chinese translation)).'
+        )
+        from backend.nlp.openai_client import call_llm_json
+
+        parsed = call_llm_json(prompt, max_tokens=1800, temperature=0.45)
+        if not parsed or not isinstance(parsed.get("turns"), list) or not parsed["turns"]:
+            raise RuntimeError("Failed to generate dialogue script")
+
+        turns = []
+        for idx, t in enumerate(parsed["turns"][:12]):
+            spk = str(t.get("speaker") or ("jack" if idx % 2 == 0 else "rose")).strip().lower()
+            if spk not in ("jack", "rose"):
+                spk = "jack" if idx % 2 == 0 else "rose"
+            line = str(t.get("text") or "").strip()
+            zh = str(t.get("translation_zh") or "").strip()
+            if line:
+                turns.append({"index": len(turns), "speaker": spk, "text": line, "translation_zh": zh})
+
+        if not turns:
+            raise RuntimeError("Dialogue script contained no valid turns")
+
+        result = {
+            "cache_key": cache_key,
+            "podcast_title": parsed.get("podcast_title") or f"{title} · 双人播客",
+            "reading_level": reading_level,
+            "audio_url": None,
+            "turns": turns,
+            "cached": False,
+        }
+        script_file.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        return result
+
+    def get_cached_morning_briefing(self, issue_date: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        import json
+        from datetime import date
+
+        day = issue_date or date.today().isoformat()
+        meta_file = self.dialogue_dir / f"morning_{day}.json"
+        audio_file = self.dialogue_dir / f"morning_{day}.mp3"
+        if meta_file.exists() and audio_file.exists() and audio_file.stat().st_size > 1000:
+            data = json.loads(meta_file.read_text(encoding="utf-8"))
+            data["cached"] = True
+            return data
+        return None
+
+    async def generate_daily_morning_briefing(
+        self,
+        *,
+        db_manager: Any,
+        issue_date: Optional[str] = None,
+        reading_level: str = "B2",
+    ) -> Dict[str, Any]:
+        """Pick Top 1 headline from each of the 5 curated topics and synthesize a 5-min two-host Morning Briefing."""
+        import json
+        from datetime import date
+        from backend.services.curated_news_service import CuratedNewsService
+
+        day = issue_date or date.today().isoformat()
+        existing = self.get_cached_morning_briefing(day)
+        if existing:
+            return existing
+
+        curated = CuratedNewsService(db_manager=db_manager).get_daily_curated(issue_date=day)
+        articles_by_topic = curated.get("articles_by_topic") or {}
+        headlines = []
+        for topic_id, arts in articles_by_topic.items():
+            if arts:
+                top = arts[0]
+                headlines.append(
+                    f"[{topic_id.upper()}] {top.get('title', '')} — {(top.get('summary') or '')[:220]}"
+                )
+        if not headlines:
+            raise RuntimeError("今日精选文章尚未就绪，请先刷新今日精选")
+
+        joined = "\n".join(headlines)
+        prompt = (
+            f"You are producing 'BlinkCast Global Morning Briefing ({day})' — a brisk, friendly 10-turn NotebookLM-style two-host English podcast for a {reading_level} CEFR Chinese learner.\n"
+            f"Today's Top 5 headlines across Tech, Finance, Sports, Lifestyle, Travel:\n{joined}\n\n"
+            "Write a natural 10-turn conversation between Jack and Rose:\n"
+            "- Turn 1: Warm morning intro previewing today's top stories.\n"
+            "- Turns 2-8: Cover the top headlines with smooth transitions, crisp insights, and natural spoken phrasing.\n"
+            "- Turns 9-10: Quick recap of 3 useful words/phrases from today's briefing + friendly sign-off.\n"
+            "Keep each turn 1-2 sentences (20-38 words).\n"
+            'Return ONLY valid JSON with keys: podcast_title (string), key_vocab (array of 3-5 objects {word, meaning_zh}), turns (array of {speaker: "jack"|"rose", text, translation_zh}).'
+        )
+        from backend.nlp.openai_client import call_llm_json
+
+        parsed = call_llm_json(prompt, max_tokens=2200, temperature=0.45)
+        if not parsed or not isinstance(parsed.get("turns"), list) or not parsed["turns"]:
+            raise RuntimeError("早报脚本生成失败")
+
+        turns = []
+        for idx, t in enumerate(parsed["turns"][:12]):
+            spk = str(t.get("speaker") or ("jack" if idx % 2 == 0 else "rose")).strip().lower()
+            if spk not in ("jack", "rose"):
+                spk = "jack" if idx % 2 == 0 else "rose"
+            line = str(t.get("text") or "").strip()
+            zh = str(t.get("translation_zh") or "").strip()
+            if line:
+                turns.append({"index": len(turns), "speaker": spk, "text": line, "translation_zh": zh})
+
+        turn_bytes: List[bytes] = []
+        for turn in turns:
+            turn_bytes.append(await self._synthesize_turn(turn["text"], turn["speaker"]))
+
+        merged_mp3, durations_ms = self._concat_mp3_chunks_with_timings(turn_bytes, turns)
+        cache_key = f"morning_{day}"
+        audio_file = self.dialogue_dir / f"{cache_key}.mp3"
+        meta_file = self.dialogue_dir / f"{cache_key}.json"
+        audio_file.write_bytes(merged_mp3)
+
+        cursor_ms = 0
+        for turn, dur_ms in zip(turns, durations_ms):
+            turn["start_ms"] = cursor_ms
+            turn["end_ms"] = cursor_ms + dur_ms
+            cursor_ms += dur_ms
+
+        result = {
+            "cache_key": cache_key,
+            "issue_date": day,
+            "podcast_title": parsed.get("podcast_title") or f"今日全球外刊双人早报 ({day})",
+            "reading_level": reading_level,
+            "key_vocab": parsed.get("key_vocab") or [],
+            "audio_url": f"/api/v1/omlx/dialogue-audio/{cache_key}",
+            "duration_ms": cursor_ms,
+            "turns": turns,
+            "cached": False,
+        }
+        meta_file.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        return result
+
     async def answer_dialogue_question(
         self,
         *,

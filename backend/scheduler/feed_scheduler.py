@@ -381,6 +381,20 @@ class FeedScheduler:
             service = CuratedNewsService(db_manager=self.db_manager, rss_fetcher=self.rss_fetcher)
             loop.run_until_complete(asyncio.wait_for(service.refresh_daily_topics(), timeout=600))
             loop.run_until_complete(asyncio.wait_for(self._prewarm_daily_curated_audio(service), timeout=600))
+            try:
+                from backend.nlp.speech_service import get_speech_service
+                from backend.services.omlx_studio_service import OMLXStudioService
+
+                studio = OMLXStudioService(speech_service=get_speech_service(settings))
+                loop.run_until_complete(
+                    asyncio.wait_for(
+                        studio.generate_daily_morning_briefing(db_manager=self.db_manager),
+                        timeout=300,
+                    )
+                )
+                logger.info("每日外刊双人早报自动预生成完成")
+            except Exception as mb_err:
+                logger.warning("每日外刊双人早报自动预生成跳过", extra={"error": str(mb_err)})
         except Exception as e:
             logger.error("每日精选主题刷新失败", extra={"error": str(e)})
         finally:

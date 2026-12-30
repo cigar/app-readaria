@@ -404,6 +404,7 @@ import {
 import {
   fetchBilingualLessonAudio,
   generateDialoguePodcast,
+  recordStudyActivity,
   scoreShadowing,
   semanticSearch,
   speakSentenceAudio,
@@ -740,6 +741,7 @@ function onStudyKeydown(e) {
 
 async function submitReview(vocabId, quality) {
   await reviewVocab(vocabId, quality)
+  recordStudyActivity('vocab', 1).catch(() => {})
   showToast('已更新复习计划')
   await loadVocab()
 }

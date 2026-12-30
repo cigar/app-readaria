@@ -57,6 +57,28 @@
 
     <!-- 5 主题标签栏（主视觉统一暖陶色下划线） -->
     <div class="curated-shell">
+      <!-- 🌅 每日 5 分钟全球外刊双人早报置顶卡 -->
+      <section class="morning-hero">
+        <div class="morning-hero-left">
+          <span class="morning-kicker">🌅 每日全球外刊 · 5 分钟双人早报</span>
+          <h2 class="morning-title">
+            {{ morningBriefing?.podcast_title || 'Jack & Rose 带你 5 分钟速览今日 5 大外刊头条' }}
+          </h2>
+          <p class="morning-sub">
+            {{ morningBriefing ? '已预生成就绪 · 点击即刻免手连听，支持逐句高亮与暂停追问' : '串联科技 / 财经 / 体育 / 生活 / 旅行 5 大头条 + 核心词汇复盘' }}
+          </p>
+        </div>
+        <button
+          type="button"
+          class="morning-play-btn"
+          :disabled="morningLoading"
+          @click="handlePlayMorningBriefing"
+        >
+          <van-loading v-if="morningLoading" size="15" color="#fbf7f0" />
+          <span v-else>{{ morningBriefing ? '▶ 立即秒播' : '✨ 生成早报' }}</span>
+        </button>
+      </section>
+
       <van-tabs
         v-model:active="activeTopic"
         :sticky="!isDesktop"
@@ -116,11 +138,23 @@
             </button>
           </div>
 
-          <!-- 今日学习进度胶囊 -->
+          <!-- 今日学习进度与 7 日打卡热力胶囊 -->
           <div class="study-capsule" @click="router.push({ name: 'learning-hub' })">
-            <span class="capsule-pill">CEFR {{ learningStats.level }}</span>
-            <span class="capsule-text">待复习生词 <strong>{{ learningStats.dueVocab }}</strong> 个 · 今日精选 {{ currentArticles.length }} 篇</span>
-            <span class="capsule-go">去复习 ›</span>
+            <span class="capsule-pill">🔥 {{ studyStats.streak_days }} 天</span>
+            <span class="capsule-pill subtle">CEFR {{ learningStats.level }}</span>
+            <span class="capsule-text">
+              待复习 <strong>{{ learningStats.dueVocab }}</strong> · 已掌握 <strong>{{ studyStats.mastered_vocab }}</strong>
+            </span>
+            <div v-if="studyStats.heatmap_7d?.length" class="mini-heatmap" aria-label="7日学习热力">
+              <span
+                v-for="day in studyStats.heatmap_7d"
+                :key="day.date"
+                class="heat-dot"
+                :class="day.actions >= 4 ? 'lv3' : day.actions >= 2 ? 'lv2' : day.actions >= 1 ? 'lv1' : 'lv0'"
+                :title="`${day.date}: ${day.actions} 次学习`"
+              ></span>
+            </div>
+            <span class="capsule-go">精读 ›</span>
           </div>
 
           <!-- 骨架屏加载态（替代大片空白） -->
@@ -269,14 +303,16 @@
         <div v-if="activeDialogue" class="dialogue-body">
           <audio
             ref="dialogueAudioRef"
-            v-if="activeDialogue.audio_url"
-            :src="activeDialogue.audio_url"
+            :src="currentDialogueAudioSrc"
             controls
             autoplay
             class="dialogue-audio"
             @timeupdate="onDialogueTimeUpdate"
+            @ended="onDialogueAudioEnded"
           />
-          <p class="dialogue-hint">点任意对话可直接跳播 · 播放时自动高亮跟读</p>
+          <p class="dialogue-hint">
+            {{ isTurnStreaming ? '⚡ 2 秒流式边合成边播中 · 点任意对话可立即跳播' : '点任意对话可直接跳播 · 播放时自动高亮跟读' }}
+          </p>
           <div class="dialogue-turns">
             <div
               v-for="turn in activeDialogue.turns"
@@ -339,7 +375,15 @@ import {
   refreshDailyCurated,
   setServerPlaybackMode
 } from '@/api/learning'
-import { askDialogueHost, generateDialoguePodcast } from '@/api/omlx'
+import {
+  askDialogueHost,
+  generateDialogueScript,
+  generateMorningBriefing,
+  getMorningBriefing,
+  getStudyStats,
+  recordStudyActivity,
+  speakSentenceAudio
+} from '@/api/omlx'
 import { usePlayerStore } from '@/stores/playerStore'
 import { useBreakpoint } from '@/composables/useBreakpoint'
 import { useThemeMode } from '@/composables/useThemeMode'
@@ -368,6 +412,13 @@ const dialogueQuestion = ref('')
 const askingDialogue = ref(false)
 const dialogueAnswer = ref(null)
 const learningStats = ref({ level: 'B1', dueVocab: 0 })
+const studyStats = ref({ streak_days: 0, mastered_vocab: 0, today_actions: 0, heatmap_7d: [] })
+const morningBriefing = ref(null)
+const morningLoading = ref(false)
+const streamingTurnUrl = ref('')
+const turnAudioCache = new Map()
+const isTurnStreaming = computed(() => Boolean(activeDialogue.value && !activeDialogue.value.audio_url))
+const currentDialogueAudioSrc = computed(() => activeDialogue.value?.audio_url || streamingTurnUrl.value || '')
 const activeTopic = ref('tech')
 const topics = ref([
   { id: 'tech', name_zh: '科技', name_en: 'Technology' },
@@ -479,19 +530,57 @@ function openStudy(articleId) {
   router.push({ name: 'learning-hub', query: { articleId } })
 }
 
+function clearTurnAudioCache() {
+  for (const url of turnAudioCache.values()) {
+    URL.revokeObjectURL(url)
+  }
+  turnAudioCache.clear()
+  streamingTurnUrl.value = ''
+}
+
+async function fetchTurnAudioUrl(turn) {
+  const key = `${activeDialogue.value?.cache_key || 'dlg'}:${turn.index}:${turn.speaker}`
+  if (turnAudioCache.has(key)) return turnAudioCache.get(key)
+  const blob = await speakSentenceAudio(turn.text, turn.speaker === 'jack' ? 'jack' : 'rose', 'en')
+  const url = URL.createObjectURL(blob instanceof Blob ? blob : new Blob([blob], { type: 'audio/mpeg' }))
+  turnAudioCache.set(key, url)
+  return url
+}
+
+async function playStreamingTurn(index) {
+  const turns = activeDialogue.value?.turns || []
+  if (!turns[index]) return
+  activeTurnIndex.value = index
+  document.getElementById(`dlg-turn-${index}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  try {
+    const url = await fetchTurnAudioUrl(turns[index])
+    streamingTurnUrl.value = url
+    // Prefetch next 2 turns in background while current turn plays
+    if (turns[index + 1]) fetchTurnAudioUrl(turns[index + 1]).catch(() => {})
+    if (turns[index + 2]) fetchTurnAudioUrl(turns[index + 2]).catch(() => {})
+  } catch {
+    showToast('当前轮次音频加载失败')
+  }
+}
+
 async function handleOpenDialogue(article) {
   dialogueLoadingId.value = article.id
   dialogueAnswer.value = null
   dialogueQuestion.value = ''
   activeTurnIndex.value = 0
+  clearTurnAudioCache()
   try {
-    const res = await generateDialoguePodcast({
+    const res = await generateDialogueScript({
       article_id: article.id,
       title: article.title,
       reading_level: learningStats.value.level || 'B2'
     })
     activeDialogue.value = res?.data || res
     showDialogueSheet.value = true
+    recordStudyActivity('listen', 1).catch(() => {})
+    if (!activeDialogue.value?.audio_url && activeDialogue.value?.turns?.length) {
+      await playStreamingTurn(0)
+    }
   } catch (err) {
     showToast(err?.response?.data?.detail || '双人播客生成失败，请稍后重试')
   } finally {
@@ -499,7 +588,37 @@ async function handleOpenDialogue(article) {
   }
 }
 
+async function handlePlayMorningBriefing() {
+  if (morningBriefing.value) {
+    clearTurnAudioCache()
+    dialogueAnswer.value = null
+    dialogueQuestion.value = ''
+    activeTurnIndex.value = 0
+    activeDialogue.value = morningBriefing.value
+    showDialogueSheet.value = true
+    recordStudyActivity('listen', 1).catch(() => {})
+    return
+  }
+  morningLoading.value = true
+  try {
+    const res = await generateMorningBriefing()
+    const data = res?.data || res
+    if (data?.briefing) {
+      morningBriefing.value = data.briefing
+      activeDialogue.value = data.briefing
+      activeTurnIndex.value = 0
+      showDialogueSheet.value = true
+      recordStudyActivity('listen', 1).catch(() => {})
+    }
+  } catch (err) {
+    showToast(err?.response?.data?.detail || '每日早报生成失败，请稍后重试')
+  } finally {
+    morningLoading.value = false
+  }
+}
+
 function onDialogueTimeUpdate(ev) {
+  if (isTurnStreaming.value) return
   const turns = activeDialogue.value?.turns || []
   if (!turns.length) return
   const ms = Math.round((ev.target?.currentTime || 0) * 1000)
@@ -511,7 +630,19 @@ function onDialogueTimeUpdate(ev) {
   }
 }
 
+function onDialogueAudioEnded() {
+  if (!isTurnStreaming.value) return
+  const turns = activeDialogue.value?.turns || []
+  if (activeTurnIndex.value + 1 < turns.length) {
+    playStreamingTurn(activeTurnIndex.value + 1)
+  }
+}
+
 function seekDialogueTurn(turn) {
+  if (isTurnStreaming.value) {
+    playStreamingTurn(turn.index)
+    return
+  }
   const audio = dialogueAudioRef.value
   activeTurnIndex.value = turn.index
   if (audio && typeof turn.start_ms === 'number') {
@@ -545,16 +676,22 @@ async function submitDialogueQuestion() {
 
 async function loadStudyStats() {
   try {
-    const [pRes, vRes] = await Promise.all([
+    const [pRes, vRes, sRes, mRes] = await Promise.all([
       getLearningProfile().catch(() => null),
-      listVocab(true).catch(() => null)
+      listVocab(true).catch(() => null),
+      getStudyStats().catch(() => null),
+      getMorningBriefing().catch(() => null)
     ])
     const p = pRes?.data || pRes
     const v = vRes?.data || vRes
+    const s = sRes?.data || sRes
+    const m = mRes?.data || mRes
     learningStats.value = {
       level: p?.reading_level || 'B1',
       dueVocab: Array.isArray(v?.items) ? v.items.length : 0
     }
+    if (s) studyStats.value = s
+    if (m?.ready && m?.briefing) morningBriefing.value = m.briefing
   } catch {
     // non-blocking
   }
@@ -1158,6 +1295,103 @@ onMounted(() => {
   color: var(--readaria-accent);
   font-weight: 600;
   flex-shrink: 0;
+}
+
+.capsule-pill.subtle {
+  background: rgba(23, 33, 48, 0.08);
+  color: var(--readaria-ink);
+}
+
+.mini-heatmap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.heat-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: rgba(23, 33, 48, 0.1);
+}
+
+.heat-dot.lv1 { background: rgba(199, 91, 57, 0.35); }
+.heat-dot.lv2 { background: rgba(199, 91, 57, 0.68); }
+.heat-dot.lv3 { background: var(--readaria-accent); }
+
+.morning-hero {
+  margin: 12px 14px 8px;
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #172130 0%, #24344c 60%, #3a2d28 100%);
+  color: #fbf7f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  box-shadow: 0 12px 28px rgba(23, 33, 48, 0.16);
+}
+
+.morning-hero-left {
+  min-width: 0;
+  flex: 1;
+}
+
+.morning-kicker {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #f3a483;
+  margin-bottom: 4px;
+}
+
+.morning-title {
+  margin: 0 0 4px;
+  font-family: var(--readaria-serif);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #fbf7f0;
+}
+
+.morning-sub {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(251, 247, 240, 0.74);
+  line-height: 1.45;
+}
+
+.morning-play-btn {
+  height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 999px;
+  background: #c75b39;
+  color: #fbf7f0;
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-shadow: 0 6px 16px rgba(199, 91, 57, 0.35);
+}
+
+.morning-play-btn:disabled {
+  opacity: 0.6;
+}
+
+@media (max-width: 520px) {
+  .morning-hero {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .morning-play-btn {
+    width: 100%;
+  }
 }
 
 .dialogue-turn.rose {

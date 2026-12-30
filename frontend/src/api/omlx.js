@@ -3,6 +3,27 @@ import api from './request'
 export const generateDialoguePodcast = (payload) =>
   api.post('/api/v1/omlx/dialogue-podcast', payload, { timeout: 120000 })
 
+export const generateDialogueScript = (payload) =>
+  api.post('/api/v1/omlx/dialogue-script', payload, { timeout: 45000 })
+
+export const getMorningBriefing = (issueDate = null) =>
+  api.get('/api/v1/omlx/morning-briefing', {
+    params: issueDate ? { issue_date: issueDate } : {},
+    timeout: 15000
+  })
+
+export const generateMorningBriefing = (issueDate = null) =>
+  api.post('/api/v1/omlx/morning-briefing/generate', null, {
+    params: issueDate ? { issue_date: issueDate } : {},
+    timeout: 150000
+  })
+
+export const getStudyStats = () =>
+  api.get('/api/v1/omlx/study-stats', { timeout: 10000 })
+
+export const recordStudyActivity = (activity_type = 'listen', count = 1) =>
+  api.post('/api/v1/omlx/study-activity', { activity_type, count }, { timeout: 10000 })
+
 export const askDialogueHost = (payload) =>
   api.post('/api/v1/omlx/dialogue-ask', payload, { timeout: 35000 })
 
