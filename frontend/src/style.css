@@ -20,6 +20,47 @@
   --van-nav-bar-icon-color: var(--readaria-navy);
 }
 
+/* 暖夜深色模式（跟随系统或手动切换） */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --readaria-ink: #f2ece2;
+  --readaria-navy: #e7dfd3;
+  --readaria-paper: #121720;
+  --readaria-stone: #1c2432;
+  --readaria-surface: #18202c;
+  --readaria-accent: #e07652;
+  --readaria-accent-soft: rgba(224, 118, 82, 0.18);
+  --readaria-muted: rgba(242, 236, 226, 0.66);
+  --readaria-border: rgba(242, 236, 226, 0.12);
+  --van-background: #121720;
+  --van-background-2: #18202c;
+  --van-text-color: #f2ece2;
+  --van-text-color-2: rgba(242, 236, 226, 0.72);
+  --van-nav-bar-background: #121720;
+  --van-nav-bar-title-text-color: #f2ece2;
+  --van-nav-bar-icon-color: #f2ece2;
+  --van-button-primary-background: #e07652;
+  --van-button-primary-border-color: #e07652;
+  --van-button-primary-color: #121720;
+}
+
+html[data-theme="dark"] .van-tabbar {
+  background: rgba(18, 23, 32, 0.92) !important;
+  border-top-color: var(--readaria-border);
+}
+
+html[data-theme="dark"] .van-popup {
+  background: var(--readaria-surface);
+  color: var(--readaria-ink);
+}
+
+html[data-theme="dark"] .dialogue-turn,
+html[data-theme="dark"] .voice-option,
+html[data-theme="dark"] .semantic-input {
+  background: #202a3a !important;
+  color: var(--readaria-ink) !important;
+}
+
 * {
   margin: 0;
   padding: 0;

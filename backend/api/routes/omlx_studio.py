@@ -24,6 +24,13 @@ class DialoguePodcastRequest(BaseModel):
     reading_level: str = "B2"
 
 
+class DialogueAskRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=500)
+    podcast_title: str = "BlinkCast Dialogue"
+    turns: list = Field(default_factory=list)
+    reading_level: str = "B2"
+
+
 class BilingualLessonRequest(BaseModel):
     sentence: str = Field(..., min_length=1, max_length=1500)
     translation_zh: str = ""
@@ -83,6 +90,21 @@ def create_omlx_studio_router(
         if not audio_file.exists():
             raise HTTPException(status_code=404, detail="Dialogue audio not found")
         return FileResponse(path=str(audio_file), media_type="audio/mpeg", filename=audio_file.name)
+
+    @router.post("/dialogue-ask")
+    async def ask_dialogue_host(
+        payload: DialogueAskRequest,
+        current_user: dict = Depends(get_current_user),
+    ):
+        try:
+            return await studio.answer_dialogue_question(
+                question=payload.question,
+                podcast_title=payload.podcast_title,
+                turns=payload.turns,
+                reading_level=payload.reading_level,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"主播答疑失败: {exc}")
 
     @router.post("/shadowing-score")
     async def shadowing_score(

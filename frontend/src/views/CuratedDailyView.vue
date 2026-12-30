@@ -93,6 +93,14 @@
               <button type="button" class="chip-btn" @click="handleCyclePlayMode">
                 <span>{{ playModeLabel }}</span>
               </button>
+
+              <button type="button" class="chip-btn" @click="cycleSleepTimer">
+                <span>{{ sleepLabel }}</span>
+              </button>
+
+              <button type="button" class="chip-btn" @click="cycleTheme">
+                <span>{{ themeLabel }}</span>
+              </button>
             </div>
 
             <button
@@ -106,6 +114,13 @@
               </svg>
               <span>连播 ({{ currentArticles.length }})</span>
             </button>
+          </div>
+
+          <!-- 今日学习进度胶囊 -->
+          <div class="study-capsule" @click="router.push({ name: 'learning-hub' })">
+            <span class="capsule-pill">CEFR {{ learningStats.level }}</span>
+            <span class="capsule-text">待复习生词 <strong>{{ learningStats.dueVocab }}</strong> 个 · 今日精选 {{ currentArticles.length }} 篇</span>
+            <span class="capsule-go">去复习 ›</span>
           </div>
 
           <!-- 骨架屏加载态（替代大片空白） -->
@@ -253,22 +268,56 @@
         </div>
         <div v-if="activeDialogue" class="dialogue-body">
           <audio
+            ref="dialogueAudioRef"
             v-if="activeDialogue.audio_url"
             :src="activeDialogue.audio_url"
             controls
             autoplay
             class="dialogue-audio"
+            @timeupdate="onDialogueTimeUpdate"
           />
+          <p class="dialogue-hint">点任意对话可直接跳播 · 播放时自动高亮跟读</p>
           <div class="dialogue-turns">
             <div
               v-for="turn in activeDialogue.turns"
               :key="turn.index"
+              :id="`dlg-turn-${turn.index}`"
               class="dialogue-turn"
-              :class="turn.speaker"
+              :class="[turn.speaker, { 'is-speaking': activeTurnIndex === turn.index }]"
+              @click="seekDialogueTurn(turn)"
             >
-              <span class="turn-speaker">{{ turn.speaker === 'jack' ? 'Jack' : 'Rose' }}</span>
+              <div class="turn-head">
+                <span class="turn-speaker">{{ turn.speaker === 'jack' ? 'Jack' : 'Rose' }}</span>
+                <span v-if="activeTurnIndex === turn.index" class="turn-live">正在朗读</span>
+              </div>
               <p class="turn-en">{{ turn.text }}</p>
               <p v-if="turn.translation_zh" class="turn-zh">{{ turn.translation_zh }}</p>
+            </div>
+          </div>
+
+          <!-- 暂停向主播提问 -->
+          <div class="dialogue-qa-box">
+            <div class="dialogue-qa-row">
+              <input
+                v-model="dialogueQuestion"
+                type="text"
+                class="dialogue-qa-input"
+                placeholder="听不懂随时问主播（如：这句话里的短语什么意思？）"
+                @focus="pauseDialogueForQuestion"
+                @keyup.enter="submitDialogueQuestion"
+              />
+              <button
+                type="button"
+                class="dialogue-qa-btn"
+                :disabled="askingDialogue || !dialogueQuestion.trim()"
+                @click="submitDialogueQuestion"
+              >
+                {{ askingDialogue ? '思考中...' : '问主播' }}
+              </button>
+            </div>
+            <div v-if="dialogueAnswer" class="dialogue-qa-answer">
+              <p class="qa-text"><strong>Rose：</strong>{{ dialogueAnswer.answer_zh }}</p>
+              <p v-if="dialogueAnswer.key_takeaway" class="qa-tip">💡 {{ dialogueAnswer.key_takeaway }}</p>
             </div>
           </div>
         </div>
@@ -284,17 +333,23 @@ import { showToast } from 'vant'
 import {
   getAvailableVoices,
   getDailyCuratedArticles,
+  getLearningProfile,
+  listVocab,
   prepareArticleTTS,
   refreshDailyCurated,
   setServerPlaybackMode
 } from '@/api/learning'
-import { generateDialoguePodcast } from '@/api/omlx'
+import { askDialogueHost, generateDialoguePodcast } from '@/api/omlx'
 import { usePlayerStore } from '@/stores/playerStore'
 import { useBreakpoint } from '@/composables/useBreakpoint'
+import { useThemeMode } from '@/composables/useThemeMode'
+import { useSleepTimer } from '@/composables/useSleepTimer'
 
 const router = useRouter()
 const playerStore = usePlayerStore()
 const { isMobile, isDesktop } = useBreakpoint()
+const { themeLabel, cycleTheme } = useThemeMode()
+const { sleepLabel, cycleSleepTimer } = useSleepTimer(playerStore)
 const stickyOffsetTop = computed(() => {
   const nav = typeof document !== 'undefined' ? document.querySelector('.curated-daily-page .van-nav-bar') : null
   return nav ? Math.round(nav.getBoundingClientRect().height) : 46
@@ -307,6 +362,12 @@ const showVoiceSheet = ref(false)
 const showDialogueSheet = ref(false)
 const dialogueLoadingId = ref(null)
 const activeDialogue = ref(null)
+const dialogueAudioRef = ref(null)
+const activeTurnIndex = ref(0)
+const dialogueQuestion = ref('')
+const askingDialogue = ref(false)
+const dialogueAnswer = ref(null)
+const learningStats = ref({ level: 'B1', dueVocab: 0 })
 const activeTopic = ref('tech')
 const topics = ref([
   { id: 'tech', name_zh: '科技', name_en: 'Technology' },
@@ -420,13 +481,16 @@ function openStudy(articleId) {
 
 async function handleOpenDialogue(article) {
   dialogueLoadingId.value = article.id
+  dialogueAnswer.value = null
+  dialogueQuestion.value = ''
+  activeTurnIndex.value = 0
   try {
     const res = await generateDialoguePodcast({
       article_id: article.id,
       title: article.title,
-      reading_level: 'B2'
+      reading_level: learningStats.value.level || 'B2'
     })
-    activeDialogue.value = res
+    activeDialogue.value = res?.data || res
     showDialogueSheet.value = true
   } catch (err) {
     showToast(err?.response?.data?.detail || '双人播客生成失败，请稍后重试')
@@ -435,7 +499,71 @@ async function handleOpenDialogue(article) {
   }
 }
 
-onMounted(loadData)
+function onDialogueTimeUpdate(ev) {
+  const turns = activeDialogue.value?.turns || []
+  if (!turns.length) return
+  const ms = Math.round((ev.target?.currentTime || 0) * 1000)
+  const matched = turns.find((t) => typeof t.start_ms === 'number' && ms >= t.start_ms && ms < (t.end_ms || t.start_ms + 5000))
+  if (matched && matched.index !== activeTurnIndex.value) {
+    activeTurnIndex.value = matched.index
+    const el = document.getElementById(`dlg-turn-${matched.index}`)
+    el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }
+}
+
+function seekDialogueTurn(turn) {
+  const audio = dialogueAudioRef.value
+  activeTurnIndex.value = turn.index
+  if (audio && typeof turn.start_ms === 'number') {
+    audio.currentTime = turn.start_ms / 1000
+    audio.play().catch(() => {})
+  }
+}
+
+function pauseDialogueForQuestion() {
+  dialogueAudioRef.value?.pause()
+}
+
+async function submitDialogueQuestion() {
+  const q = dialogueQuestion.value.trim()
+  if (!q || askingDialogue.value || !activeDialogue.value) return
+  askingDialogue.value = true
+  try {
+    const res = await askDialogueHost({
+      question: q,
+      podcast_title: activeDialogue.value.podcast_title || 'BlinkCast Dialogue',
+      turns: activeDialogue.value.turns || [],
+      reading_level: learningStats.value.level || 'B2'
+    })
+    dialogueAnswer.value = res?.data || res
+  } catch (err) {
+    showToast(err?.response?.data?.detail || '主播答疑暂不可用')
+  } finally {
+    askingDialogue.value = false
+  }
+}
+
+async function loadStudyStats() {
+  try {
+    const [pRes, vRes] = await Promise.all([
+      getLearningProfile().catch(() => null),
+      listVocab(true).catch(() => null)
+    ])
+    const p = pRes?.data || pRes
+    const v = vRes?.data || vRes
+    learningStats.value = {
+      level: p?.reading_level || 'B1',
+      dueVocab: Array.isArray(v?.items) ? v.items.length : 0
+    }
+  } catch {
+    // non-blocking
+  }
+}
+
+onMounted(() => {
+  loadData()
+  loadStudyStats()
+})
 </script>
 
 <style scoped>
@@ -902,6 +1030,134 @@ onMounted(loadData)
   border-radius: 14px;
   background: #fff;
   border: 1px solid var(--readaria-border);
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.12s ease;
+}
+
+.dialogue-turn.is-speaking {
+  border-color: var(--readaria-accent);
+  background: rgba(199, 91, 57, 0.08);
+  box-shadow: 0 6px 18px rgba(199, 91, 57, 0.12);
+}
+
+.turn-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.turn-live {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--readaria-accent);
+}
+
+.dialogue-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--readaria-muted);
+}
+
+.dialogue-qa-box {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--readaria-border);
+}
+
+.dialogue-qa-row {
+  display: flex;
+  gap: 8px;
+}
+
+.dialogue-qa-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-paper);
+  color: var(--readaria-ink);
+  font-size: 13px;
+}
+
+.dialogue-qa-btn {
+  height: 38px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 12px;
+  background: var(--readaria-accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.dialogue-qa-btn:disabled {
+  opacity: 0.45;
+}
+
+.dialogue-qa-answer {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--readaria-accent-soft);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--readaria-ink);
+}
+
+.qa-text {
+  margin: 0 0 4px;
+}
+
+.qa-tip {
+  margin: 0;
+  font-size: 12px;
+  color: var(--readaria-muted);
+}
+
+.study-capsule {
+  margin: 0 14px 4px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--readaria-surface);
+  border: 1px solid var(--readaria-border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--readaria-muted);
+  cursor: pointer;
+}
+
+.capsule-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--readaria-accent-soft);
+  color: var(--readaria-accent);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.capsule-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.capsule-text strong {
+  color: var(--readaria-ink);
+}
+
+.capsule-go {
+  color: var(--readaria-accent);
+  font-weight: 600;
+  flex-shrink: 0;
 }
 
 .dialogue-turn.rose {

@@ -64,8 +64,10 @@
           <div
             v-for="(sent, idx) in highlights.sentences"
             :key="idx"
+            :id="`study-sent-${idx}`"
             class="sentence-card"
-            :class="{ 'is-hard': hardSentenceSet.has(idx) }"
+            :class="{ 'is-hard': hardSentenceSet.has(idx), 'is-focused': focusedSentenceIndex === idx }"
+            @click="focusedSentenceIndex = idx"
           >
             <div class="sentence-meta">
               <span class="sent-idx">#{{ idx + 1 }}</span>
@@ -76,8 +78,19 @@
               <button
                 type="button"
                 class="explain-btn"
+                :disabled="playingSentenceIndex === idx"
+                @click.stop="playInlineSentence(idx, sent)"
+              >
+                <van-loading v-if="playingSentenceIndex === idx" size="14" color="var(--readaria-accent)" />
+                <span v-else>🔊</span>
+                <span>{{ playingSentenceIndex === idx ? '播放中...' : '原声' }}</span>
+              </button>
+
+              <button
+                type="button"
+                class="explain-btn"
                 :disabled="explainingIndex === idx"
-                @click="explainSentence(idx, sent)"
+                @click.stop="explainSentence(idx, sent)"
               >
                 <van-loading v-if="explainingIndex === idx" size="14" color="var(--readaria-accent)" />
                 <span v-else>✨</span>
@@ -89,7 +102,7 @@
                 class="explain-btn shadow-btn"
                 :class="{ recording: recordingIndex === idx }"
                 :disabled="scoringIndex === idx"
-                @click="toggleShadowing(idx, sent)"
+                @click.stop="toggleShadowing(idx, sent)"
               >
                 <van-loading v-if="scoringIndex === idx" size="14" color="var(--readaria-accent)" />
                 <span v-else>{{ recordingIndex === idx ? '⏹️' : '🎤' }}</span>
@@ -133,6 +146,14 @@
             <div class="vocab-head">
               <strong class="vocab-word">{{ item.word }}</strong>
               <span class="level-tag">{{ item.cefr_level || 'B1' }}</span>
+              <button
+                type="button"
+                class="vocab-audio-btn"
+                :disabled="playingVocabId === item.id"
+                @click="playVocabAudio(item)"
+              >
+                {{ playingVocabId === item.id ? '⏳' : '🔊 听原句' }}
+              </button>
               <span class="mastery">熟练度 {{ item.mastery_level }}/5</span>
             </div>
             <p v-if="item.definition_zh" class="vocab-def">{{ item.definition_zh }}</p>
@@ -367,7 +388,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { showToast } from 'vant'
 import {
@@ -385,8 +406,10 @@ import {
   generateDialoguePodcast,
   scoreShadowing,
   semanticSearch,
+  speakSentenceAudio,
   visionImportImage
 } from '@/api/omlx'
+import { isTypingTarget } from '@/utils/keyboard'
 
 const route = useRoute()
 const articleId = computed(() => (route.query.articleId ? Number(route.query.articleId) : null))
@@ -426,6 +449,12 @@ const visionLoading = ref(false)
 const visionResult = ref(null)
 const visionDialogueLoading = ref(false)
 const visionDialogueUrl = ref('')
+
+// Inline Kokoro audio playback + desktop keyboard navigation
+const focusedSentenceIndex = ref(0)
+const playingSentenceIndex = ref(null)
+const playingVocabId = ref(null)
+let inlineAudioPlayer = null
 
 const hardSentenceSet = computed(() => new Set(highlights.value.hard_sentence_indices || []))
 
@@ -635,6 +664,80 @@ async function playVisionDialogue() {
   }
 }
 
+async function playAudioBlob(blob) {
+  if (inlineAudioPlayer) {
+    inlineAudioPlayer.pause()
+    inlineAudioPlayer = null
+  }
+  const url = URL.createObjectURL(blob instanceof Blob ? blob : new Blob([blob], { type: 'audio/mpeg' }))
+  const audio = new Audio(url)
+  inlineAudioPlayer = audio
+  audio.onended = () => URL.revokeObjectURL(url)
+  await audio.play()
+}
+
+async function playInlineSentence(idx, sentenceText) {
+  if (playingSentenceIndex.value === idx) return
+  playingSentenceIndex.value = idx
+  focusedSentenceIndex.value = idx
+  try {
+    const blob = await speakSentenceAudio(sentenceText, 'rose', 'en')
+    await playAudioBlob(blob)
+  } catch {
+    showToast('原声播放失败')
+  } finally {
+    playingSentenceIndex.value = null
+  }
+}
+
+async function playVocabAudio(item) {
+  if (playingVocabId.value === item.id) return
+  playingVocabId.value = item.id
+  try {
+    const text = item.context_sentence ? `${item.word}. ${item.context_sentence}` : item.word
+    const blob = await speakSentenceAudio(text, 'rose', 'en')
+    await playAudioBlob(blob)
+  } catch {
+    showToast('生词语音播放失败')
+  } finally {
+    playingVocabId.value = null
+  }
+}
+
+function onStudyKeydown(e) {
+  if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return
+  if (e.key === 'Escape') {
+    showAnalysisPopup.value = false
+    showTestPopup.value = false
+    return
+  }
+  if (activeTab.value !== 'study') return
+  const sentences = highlights.value.sentences || []
+  if (!sentences.length) return
+
+  if (e.key === 'j' || e.key === 'ArrowDown') {
+    e.preventDefault()
+    focusedSentenceIndex.value = Math.min(sentences.length - 1, focusedSentenceIndex.value + 1)
+    document.getElementById(`study-sent-${focusedSentenceIndex.value}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  } else if (e.key === 'k' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    focusedSentenceIndex.value = Math.max(0, focusedSentenceIndex.value - 1)
+    document.getElementById(`study-sent-${focusedSentenceIndex.value}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  } else if (e.key === ' ') {
+    e.preventDefault()
+    const idx = focusedSentenceIndex.value
+    playInlineSentence(idx, sentences[idx])
+  } else if (e.key === 'e' || e.key === 'E') {
+    e.preventDefault()
+    const idx = focusedSentenceIndex.value
+    explainSentence(idx, sentences[idx])
+  } else if (e.key === 'r' || e.key === 'R') {
+    e.preventDefault()
+    const idx = focusedSentenceIndex.value
+    toggleShadowing(idx, sentences[idx])
+  }
+}
+
 async function submitReview(vocabId, quality) {
   await reviewVocab(vocabId, quality)
   showToast('已更新复习计划')
@@ -642,7 +745,13 @@ async function submitReview(vocabId, quality) {
 }
 
 onMounted(async () => {
+  window.addEventListener('keydown', onStudyKeydown)
   await Promise.all([loadProfileAndStudy(), loadVocab()])
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onStudyKeydown)
+  inlineAudioPlayer?.pause()
 })
 </script>
 
@@ -1380,5 +1489,20 @@ onMounted(async () => {
   background: var(--readaria-paper);
   font-size: 14px;
   line-height: 1.5;
+}
+
+.sentence-card.is-focused {
+  border-color: var(--readaria-accent);
+  box-shadow: 0 6px 20px rgba(199, 91, 57, 0.12);
+}
+
+.vocab-audio-btn {
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-paper);
+  color: var(--readaria-accent);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
 }
 </style>

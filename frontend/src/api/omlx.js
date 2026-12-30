@@ -3,6 +3,12 @@ import api from './request'
 export const generateDialoguePodcast = (payload) =>
   api.post('/api/v1/omlx/dialogue-podcast', payload, { timeout: 120000 })
 
+export const askDialogueHost = (payload) =>
+  api.post('/api/v1/omlx/dialogue-ask', payload, { timeout: 35000 })
+
+export const speakSentenceAudio = (text, voice_id = 'rose', lang = 'en') =>
+  api.post('/api/v1/tts/speak', { text, voice_id, lang }, { responseType: 'blob', timeout: 30000 })
+
 export const scoreShadowing = (audioBlob, referenceText) => {
   const form = new FormData()
   form.append('reference_text', referenceText)

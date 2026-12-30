@@ -153,14 +153,20 @@ class OMLXStudioService:
         if not turns:
             raise RuntimeError("Dialogue script contained no valid turns")
 
-        # Synthesize each turn with distinct Jack/Rose voices and concatenate via ffmpeg
+        # Synthesize each turn with distinct Jack/Rose voices, measure real durations, and concatenate via ffmpeg
         turn_bytes: List[bytes] = []
         for turn in turns:
             audio_chunk = await self._synthesize_turn(turn["text"], turn["speaker"])
             turn_bytes.append(audio_chunk)
 
-        merged_mp3 = self._concat_mp3_chunks(turn_bytes)
+        merged_mp3, durations_ms = self._concat_mp3_chunks_with_timings(turn_bytes, turns)
         audio_file.write_bytes(merged_mp3)
+
+        cursor_ms = 0
+        for turn, dur_ms in zip(turns, durations_ms):
+            turn["start_ms"] = cursor_ms
+            turn["end_ms"] = cursor_ms + dur_ms
+            cursor_ms += dur_ms
 
         import json
         result = {
@@ -168,11 +174,41 @@ class OMLXStudioService:
             "podcast_title": parsed.get("podcast_title") or f"{title} · 双人播客",
             "reading_level": reading_level,
             "audio_url": f"/api/v1/omlx/dialogue-audio/{cache_key}",
+            "duration_ms": cursor_ms,
             "turns": turns,
             "cached": False,
         }
         meta_file.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
         return result
+
+    async def answer_dialogue_question(
+        self,
+        *,
+        question: str,
+        podcast_title: str,
+        turns: List[Dict[str, Any]],
+        reading_level: str = "B2",
+    ) -> Dict[str, Any]:
+        from backend.nlp.openai_client import call_llm_json
+
+        transcript = "\n".join(
+            f"{str(t.get('speaker', 'host')).title()}: {t.get('text', '')}"
+            for t in (turns or [])[:16]
+        )
+        prompt = (
+            f"You are Rose, the friendly co-host of the English learning podcast '{podcast_title}' for a {reading_level} CEFR Chinese learner.\n"
+            f"Podcast transcript:\n{transcript}\n\n"
+            f"The listener paused and asked: \"{question}\"\n"
+            "Answer concisely and clearly in Simplified Chinese (mixing key English terms where helpful), grounded in the podcast.\n"
+            "Return ONLY valid JSON with keys: answer_zh (string, 2-4 sentences), key_takeaway (string, 1 short sentence)."
+        )
+        parsed = call_llm_json(prompt, max_tokens=600, temperature=0.3)
+        if not parsed or not parsed.get("answer_zh"):
+            raise RuntimeError("主播答疑暂时不可用，请稍后重试")
+        return {
+            "answer_zh": str(parsed.get("answer_zh") or "").strip(),
+            "key_takeaway": str(parsed.get("key_takeaway") or "").strip(),
+        }
 
     async def _synthesize_turn(self, text: str, speaker: str) -> bytes:
         if self.speech_service is not None:
@@ -186,17 +222,47 @@ class OMLXStudioService:
         return await self.synthesize_ciga_tts(text=text, voice=ciga_voice)
 
     @staticmethod
-    def _concat_mp3_chunks(chunks: List[bytes]) -> bytes:
-        if len(chunks) == 1:
-            return chunks[0]
+    def _probe_audio_duration_ms(file_path: Path, fallback_text: str = "") -> int:
+        try:
+            proc = subprocess.run(
+                [
+                    "ffprobe", "-v", "error",
+                    "-show_entries", "format=duration",
+                    "-of", "default=noprint_wrappers=1:nokey=1",
+                    str(file_path),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                sec = float(proc.stdout.strip())
+                if sec > 0:
+                    return max(800, int(round(sec * 1000)))
+        except Exception:
+            pass
+        words = max(len((fallback_text or "").split()), 4)
+        return int(words * 420)
+
+    @classmethod
+    def _concat_mp3_chunks_with_timings(
+        cls,
+        chunks: List[bytes],
+        turns: List[Dict[str, Any]],
+    ) -> Tuple[bytes, List[int]]:
         with tempfile.TemporaryDirectory() as tmpdir:
             list_path = Path(tmpdir) / "concat.txt"
             out_path = Path(tmpdir) / "merged.mp3"
             lines = []
+            durations_ms: List[int] = []
             for idx, data in enumerate(chunks):
                 p = Path(tmpdir) / f"part_{idx:03d}.mp3"
                 p.write_bytes(data)
+                text = turns[idx].get("text", "") if idx < len(turns) else ""
+                durations_ms.append(cls._probe_audio_duration_ms(p, text))
                 lines.append(f"file '{p.as_posix()}'")
+            if len(chunks) == 1:
+                return chunks[0], durations_ms
             list_path.write_text("\n".join(lines), encoding="utf-8")
             proc = subprocess.run(
                 [
@@ -209,8 +275,8 @@ class OMLXStudioService:
                 timeout=60,
             )
             if proc.returncode == 0 and out_path.exists():
-                return out_path.read_bytes()
-        return b"".join(chunks)
+                return out_path.read_bytes(), durations_ms
+            return b"".join(chunks), durations_ms
 
     # 2. Shadowing / Read-Aloud Scoring via ciga-asr
     async def score_shadowing(
