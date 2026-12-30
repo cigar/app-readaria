@@ -102,29 +102,27 @@ class OMLXStudioService:
         self.dialogue_dir.mkdir(parents=True, exist_ok=True)
         self.bilingual_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. NotebookLM-style Two-Host Dialogue Podcast
-    async def generate_dialogue_podcast(
-        self,
-        *,
-        title: str,
-        text: str,
-        reading_level: str = "B2",
-    ) -> Dict[str, Any]:
-        cleaned_text = re.sub(r"\s+", " ", (text or "")).strip()[:4500]
-        if not cleaned_text:
-            raise ValueError("Article text is empty")
+    @staticmethod
+    def _resolve_dialogue_lang(title: str, text: str, explicit_lang: Optional[str] = None) -> str:
+        if explicit_lang and str(explicit_lang).strip().lower() in ("zh", "en"):
+            return str(explicit_lang).strip().lower()
+        sample = f"{title or ''} {(text or '')[:300]}"
+        return "zh" if len(re.findall(r"[\u4e00-\u9fff]", sample)) >= 6 else "en"
 
-        cache_key = hashlib.sha256(f"dlg_v1:{reading_level}:{title}:{cleaned_text[:1000]}".encode("utf-8")).hexdigest()[:24]
-        audio_file = self.dialogue_dir / f"{cache_key}.mp3"
-        meta_file = self.dialogue_dir / f"{cache_key}.json"
-
-        if audio_file.exists() and meta_file.exists() and audio_file.stat().st_size > 1000:
-            import json
-            cached = json.loads(meta_file.read_text(encoding="utf-8"))
-            cached["cached"] = True
-            return cached
-
-        prompt = (
+    @staticmethod
+    def _build_dialogue_prompt(title: str, cleaned_text: str, reading_level: str, lang: str) -> str:
+        if lang == "zh":
+            return (
+                "你正在制作一档像 Google NotebookLM 一样自然、有深度、轻松好听的中文双人播客节目。\n"
+                f'文章标题："{title}"\n'
+                f'文章内容："{cleaned_text}"\n'
+                "请编写一段 8 轮对话，由男主播 Jack（好奇、善于提问拆解）与女主播 Rose（观点犀利、表达温暖自然）交替主持。\n"
+                "要求：\n"
+                "- 全程使用自然口语化的简体中文（遇到专有英文术语可自然保留），每轮 1~2 句（30~65 字），节奏像真实对谈而不是念稿。\n"
+                "- 提炼文章最核心的 2~3 个洞察或实用结论，让听众闭着眼也能听懂。\n"
+                '只返回合法 JSON，字段为：podcast_title (字符串), turns (数组，每项包含 speaker ("jack" 或 "rose"), text (中文口播台词), translation_zh (留空字符串 ""))。'
+            )
+        return (
             f"You are creating a lively NotebookLM-style English learning podcast for a {reading_level} CEFR Chinese learner.\n"
             f'Article title: "{title}"\n'
             f'Article content: "{cleaned_text}"\n'
@@ -134,6 +132,34 @@ class OMLXStudioService:
             "- Explain key ideas clearly and naturally spotlight 2-3 useful words/phrases.\n"
             'Return ONLY valid JSON with keys: podcast_title (string), turns (array of objects with keys: speaker ("jack" or "rose"), text (English spoken line), translation_zh (Simplified Chinese translation)).'
         )
+
+    # 1. NotebookLM-style Two-Host Dialogue Podcast
+    async def generate_dialogue_podcast(
+        self,
+        *,
+        title: str,
+        text: str,
+        reading_level: str = "B2",
+        lang: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        cleaned_text = re.sub(r"\s+", " ", (text or "")).strip()[:4500]
+        if not cleaned_text:
+            raise ValueError("Article text is empty")
+
+        effective_lang = self._resolve_dialogue_lang(title, cleaned_text, lang)
+        cache_key = hashlib.sha256(
+            f"dlg_v2:{effective_lang}:{reading_level}:{title}:{cleaned_text[:1000]}".encode("utf-8")
+        ).hexdigest()[:24]
+        audio_file = self.dialogue_dir / f"{cache_key}.mp3"
+        meta_file = self.dialogue_dir / f"{cache_key}.json"
+
+        if audio_file.exists() and meta_file.exists() and audio_file.stat().st_size > 1000:
+            import json
+            cached = json.loads(meta_file.read_text(encoding="utf-8"))
+            cached["cached"] = True
+            return cached
+
+        prompt = self._build_dialogue_prompt(title, cleaned_text, reading_level, effective_lang)
         from backend.nlp.openai_client import call_llm_json
 
         parsed = call_llm_json(prompt, max_tokens=1800, temperature=0.45)
@@ -156,7 +182,7 @@ class OMLXStudioService:
         # Synthesize each turn with distinct Jack/Rose voices, measure real durations, and concatenate via ffmpeg
         turn_bytes: List[bytes] = []
         for turn in turns:
-            audio_chunk = await self._synthesize_turn(turn["text"], turn["speaker"])
+            audio_chunk = await self._synthesize_turn(turn["text"], turn["speaker"], lang=effective_lang)
             turn_bytes.append(audio_chunk)
 
         merged_mp3, durations_ms = self._concat_mp3_chunks_with_timings(turn_bytes, turns)
@@ -173,6 +199,7 @@ class OMLXStudioService:
             "cache_key": cache_key,
             "podcast_title": parsed.get("podcast_title") or f"{title} · 双人播客",
             "reading_level": reading_level,
+            "lang": effective_lang,
             "audio_url": f"/api/v1/omlx/dialogue-audio/{cache_key}",
             "duration_ms": cursor_ms,
             "turns": turns,
@@ -187,6 +214,7 @@ class OMLXStudioService:
         title: str,
         text: str,
         reading_level: str = "B2",
+        lang: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Fast (~2s) script-only generation so frontend can start playing Turn 0 immediately."""
         import json
@@ -195,7 +223,10 @@ class OMLXStudioService:
         if not cleaned_text:
             raise ValueError("Article text is empty")
 
-        cache_key = hashlib.sha256(f"dlg_v1:{reading_level}:{title}:{cleaned_text[:1000]}".encode("utf-8")).hexdigest()[:24]
+        effective_lang = self._resolve_dialogue_lang(title, cleaned_text, lang)
+        cache_key = hashlib.sha256(
+            f"dlg_v2:{effective_lang}:{reading_level}:{title}:{cleaned_text[:1000]}".encode("utf-8")
+        ).hexdigest()[:24]
         meta_file = self.dialogue_dir / f"{cache_key}.json"
         script_file = self.dialogue_dir / f"{cache_key}_script.json"
 
@@ -210,16 +241,7 @@ class OMLXStudioService:
             cached["cached"] = True
             return cached
 
-        prompt = (
-            f"You are creating a lively NotebookLM-style English learning podcast for a {reading_level} CEFR Chinese learner.\n"
-            f'Article title: "{title}"\n'
-            f'Article content: "{cleaned_text}"\n'
-            "Write a natural, engaging 8-turn conversation between two hosts: Jack (curious American male host) and Rose (insightful American female co-host).\n"
-            "Rules:\n"
-            "- Alternate speakers naturally (jack / rose), keep each turn 1-2 crisp spoken sentences (18-35 words).\n"
-            "- Explain key ideas clearly and naturally spotlight 2-3 useful words/phrases.\n"
-            'Return ONLY valid JSON with keys: podcast_title (string), turns (array of objects with keys: speaker ("jack" or "rose"), text (English spoken line), translation_zh (Simplified Chinese translation)).'
-        )
+        prompt = self._build_dialogue_prompt(title, cleaned_text, reading_level, effective_lang)
         from backend.nlp.openai_client import call_llm_json
 
         parsed = call_llm_json(prompt, max_tokens=1800, temperature=0.45)
@@ -243,6 +265,7 @@ class OMLXStudioService:
             "cache_key": cache_key,
             "podcast_title": parsed.get("podcast_title") or f"{title} · 双人播客",
             "reading_level": reading_level,
+            "lang": effective_lang,
             "audio_url": None,
             "turns": turns,
             "cached": False,
@@ -378,15 +401,21 @@ class OMLXStudioService:
             "key_takeaway": str(parsed.get("key_takeaway") or "").strip(),
         }
 
-    async def _synthesize_turn(self, text: str, speaker: str) -> bytes:
+    async def _synthesize_turn(self, text: str, speaker: str, lang: str = "en") -> bytes:
+        effective_lang = "zh" if (lang == "zh" or len(re.findall(r"[\u4e00-\u9fff]", text or "")) >= 4) else "en"
         if self.speech_service is not None:
             try:
-                data = await self.speech_service.synthesize(text=text, voice=speaker, lang="en", use_cache=False)
+                data = await self.speech_service.synthesize(
+                    text=text, voice=speaker, lang=effective_lang, use_cache=False
+                )
                 if data and len(data) > 300:
                     return data
             except Exception as exc:
                 logger.warning("Primary speech_service failed for dialogue turn, trying ciga-tts: %s", exc)
-        ciga_voice = "ryan" if speaker == "jack" else "serena"
+        if effective_lang == "zh":
+            ciga_voice = "uncle_fu" if speaker == "jack" else "serena"
+        else:
+            ciga_voice = "ryan" if speaker == "jack" else "serena"
         return await self.synthesize_ciga_tts(text=text, voice=ciga_voice)
 
     @staticmethod

@@ -123,9 +123,10 @@ export const useDialoguePlayerStore = defineStore('dialoguePlayer', () => {
   }
 
   async function fetchTurnUrl(turn) {
-    const key = `${activeDialogue.value?.cache_key || 'dlg'}:${turn.index}:${turn.speaker}`
+    const lang = activeDialogue.value?.lang || (/[\u4e00-\u9fff]{3,}/.test(turn.text || '') ? 'zh' : 'en')
+    const key = `${activeDialogue.value?.cache_key || 'dlg'}:${lang}:${turn.index}:${turn.speaker}`
     if (turnAudioCache.has(key)) return turnAudioCache.get(key)
-    const blob = await speakSentenceAudio(turn.text, turn.speaker === 'jack' ? 'jack' : 'rose', 'en')
+    const blob = await speakSentenceAudio(turn.text, turn.speaker === 'jack' ? 'jack' : 'rose', lang)
     const url = URL.createObjectURL(blob instanceof Blob ? blob : new Blob([blob], { type: 'audio/mpeg' }))
     turnAudioCache.set(key, url)
     return url

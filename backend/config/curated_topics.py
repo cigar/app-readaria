@@ -19,6 +19,30 @@ class CuratedTopicDef(TypedDict):
 
 
 CURATED_TOPICS: Dict[str, CuratedTopicDef] = {
+    "china": {
+        "id": "china",
+        "name_zh": "中文精选",
+        "name_en": "Chinese",
+        "description": "中文深度科技、数字生活与商业评论精选，支持原生中文语音播报与双人播客",
+        "daily_limit": 10,
+        "sources": [
+            {
+                "feed_name": "少数派",
+                "feed_url": "https://sspai.com/feed",
+                "language": "zh",
+            },
+            {
+                "feed_name": "阮一峰的网络日志",
+                "feed_url": "https://www.ruanyifeng.com/blog/atom.xml",
+                "language": "zh",
+            },
+            {
+                "feed_name": "36氪",
+                "feed_url": "https://36kr.com/feed",
+                "language": "zh",
+            },
+        ],
+    },
     "tech": {
         "id": "tech",
         "name_zh": "科技",
@@ -82,11 +106,6 @@ CURATED_TOPICS: Dict[str, CuratedTopicDef] = {
             {
                 "feed_name": "CBS Sports",
                 "feed_url": "https://www.cbssports.com/rss/headlines/",
-                "language": "en",
-            },
-            {
-                "feed_name": "Yahoo Sports",
-                "feed_url": "https://sports.yahoo.com/rss/",
                 "language": "en",
             },
         ],

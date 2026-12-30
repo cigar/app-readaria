@@ -300,7 +300,18 @@
         <div v-if="isMobile" class="sheet-handle"></div>
         <div class="sheet-header">
           <h3>🎙️ {{ dialogueStore.activeDialogue?.podcast_title || 'NotebookLM 双人播客' }}</h3>
-          <van-icon name="cross" size="18" @click="dialogueStore.isSheetOpen = false" />
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <button
+              v-if="lastDialogueArticle"
+              type="button"
+              class="dlg-ctrl-btn"
+              :disabled="dialogueStore.isPreparingScript"
+              @click="toggleDialogueLang"
+            >
+              {{ (dialogueStore.activeDialogue?.lang || 'en') === 'zh' ? '切英文' : '切中文' }}
+            </button>
+            <van-icon name="cross" size="18" @click="dialogueStore.isSheetOpen = false" />
+          </div>
         </div>
         <div v-if="dialogueStore.isPreparingScript" class="dialogue-loading-state">
           <van-loading size="28" color="var(--readaria-accent)" />
@@ -593,10 +604,13 @@ watch(
   }
 )
 
-async function handleOpenDialogue(article) {
+const lastDialogueArticle = ref(null)
+
+async function handleOpenDialogue(article, explicitLang = null) {
   // 1. 同步在点击手势内解锁 iOS Safari 音频上下文，防止异步返回后被拦截
   dialogueStore.primeAudioGesture()
   activateAudioSource('dialogue')
+  lastDialogueArticle.value = article
   dialogueLoadingId.value = article.id
   dialogueAnswer.value = null
   dialogueQuestion.value = ''
@@ -607,7 +621,8 @@ async function handleOpenDialogue(article) {
     const res = await generateDialogueScript({
       article_id: article.id,
       title: article.title,
-      reading_level: learningStats.value.level || 'B2'
+      reading_level: learningStats.value.level || 'B2',
+      ...(explicitLang ? { lang: explicitLang } : {})
     })
     const dialogue = res?.data || res
     dialogueStore.isPreparingScript = false
@@ -620,6 +635,13 @@ async function handleOpenDialogue(article) {
   } finally {
     dialogueLoadingId.value = null
   }
+}
+
+function toggleDialogueLang() {
+  if (!lastDialogueArticle.value || dialogueStore.isPreparingScript) return
+  const current = dialogueStore.activeDialogue?.lang || 'en'
+  const next = current === 'zh' ? 'en' : 'zh'
+  handleOpenDialogue(lastDialogueArticle.value, next)
 }
 
 async function handlePlayMorningBriefing() {

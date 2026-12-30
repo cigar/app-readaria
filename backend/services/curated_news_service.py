@@ -23,7 +23,7 @@ async def enrich_short_article_content(article: Dict[str, Any], min_words: int =
     if httpx is None or BeautifulSoup is None:
         return article
     existing = _strip_html(article.get("content") or article.get("summary") or "")
-    if len(existing.split()) >= min_words:
+    if _count_effective_words(existing) >= min_words:
         return article
 
     url = article.get("normalized_url") or article.get("link") or article.get("url")
@@ -48,7 +48,7 @@ async def enrich_short_article_content(article: Dict[str, Any], min_words: int =
             ]
             substantive = [p for p in paragraphs if len(p) >= 45]
             extracted = "\n\n".join(substantive[:20])
-            if len(extracted.split()) > len(existing.split()):
+            if _count_effective_words(extracted) > _count_effective_words(existing):
                 updated = dict(article)
                 updated["content"] = extracted
                 return updated
@@ -64,19 +64,28 @@ def _strip_html(raw: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def _count_effective_words(text: str) -> int:
+    """Count English words + CJK characters so Chinese articles are scored accurately."""
+    if not text:
+        return 0
+    en_words = len(re.findall(r"[A-Za-z0-9]+", text))
+    cjk_chars = len(re.findall(r"[\u4e00-\u9fff]", text))
+    return en_words + cjk_chars
+
+
 def _normalize_title_key(title: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+    return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", " ", (title or "").lower()).strip()
 
 
 def score_curated_article(article: Dict[str, Any], now: Optional[datetime] = None) -> float:
-    """Score an article for daily English reading curation.
+    """Score an article for daily English/Chinese reading curation.
 
-    Favors well-formed English articles between 300 and 2500 words,
+    Favors well-formed articles between 300 and 2500 words/chars,
     with a summary/content body and recent publication timestamp.
     """
     now = now or datetime.now(timezone.utc)
     plain = _strip_html(article.get("content") or article.get("summary") or "")
-    words = len(plain.split())
+    words = _count_effective_words(plain)
     if words < 12:
         return -1.0
 
@@ -154,8 +163,8 @@ class CuratedNewsService:
         content = article.get("content") or article.get("summary") or ""
         content_hash = generate_content_hash(content, norm_url)
         plain = _strip_html(content)
-        word_count = article.get("word_count") or len(plain.split())
-        reading_time = article.get("reading_time") or max(1, round(word_count / 200))
+        word_count = article.get("word_count") or _count_effective_words(plain)
+        reading_time = article.get("reading_time") or max(1, round(word_count / 240))
 
         cur.execute("SELECT id FROM source_types WHERE name = 'rss'")
         st_row = cur.fetchone()
@@ -209,7 +218,7 @@ class CuratedNewsService:
                 word_count,
                 reading_time,
                 article.get("cover_image"),
-                article.get("language", "en"),
+                article.get("language") or ("zh" if len(re.findall(r"[\u4e00-\u9fff]", f"{article.get('title', '')} {plain[:200]}")) >= 4 else "en"),
             ),
         )
         return int(cur.fetchone()[0])

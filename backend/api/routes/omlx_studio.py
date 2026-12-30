@@ -22,6 +22,7 @@ class DialoguePodcastRequest(BaseModel):
     title: Optional[str] = None
     text: Optional[str] = None
     reading_level: str = "B2"
+    lang: Optional[str] = None
 
 
 class DialogueAskRequest(BaseModel):
@@ -84,6 +85,7 @@ def create_omlx_studio_router(
                 title=title or "BlinkCast Dialogue",
                 text=text,
                 reading_level=payload.reading_level,
+                lang=payload.lang,
             )
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"双人播客生成失败: {exc}")
@@ -122,6 +124,7 @@ def create_omlx_studio_router(
                 title=title or "BlinkCast Dialogue",
                 text=text,
                 reading_level=payload.reading_level,
+                lang=payload.lang,
             )
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"双人播客脚本生成失败: {exc}")

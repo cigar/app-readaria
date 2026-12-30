@@ -63,6 +63,23 @@ _OMLX_CIGA_TTS_VOICE_MAP = {
 }
 
 
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def _detect_effective_lang(text: str, explicit_lang: Optional[str] = None) -> str:
+    """Detect whether text should be routed to Chinese (Mandarin/bilingual) or English TTS."""
+    if explicit_lang and str(explicit_lang).strip().lower().startswith("zh"):
+        return "zh"
+    sample = text or ""
+    cjk_count = len(_CJK_RE.findall(sample))
+    if cjk_count >= 4:
+        return "zh"
+    non_ws = len(re.sub(r"\s+", "", sample))
+    if non_ws > 0 and (cjk_count / non_ws) >= 0.15:
+        return "zh"
+    return "en"
+
+
 def _chunk_text_for_tts(text: str, max_chars: int = 1500) -> List[str]:
     cleaned = re.sub(r"\s+", " ", (text or "")).strip()
     if not cleaned:
@@ -151,6 +168,7 @@ class CloudflareSpeechService(SpeechService):
         use_cache: bool = True,
     ) -> bytes:
         speaker = self._resolve_speaker(voice)
+        effective_lang = _detect_effective_lang(text, lang)
         headers = {"Content-Type": "application/json"}
         if self._use_worker:
             if self.worker_secret:
@@ -162,20 +180,34 @@ class CloudflareSpeechService(SpeechService):
         if not chunks:
             return b""
 
-        # Tier 0: Local LAN Kokoro-82M (free, ultra-natural podcast voices on laptop Mac)
+        # Chinese / Bilingual fast path:
+        # Route directly to Mac Mini Qwen3-TTS (ciga-tts, native studio Mandarin + EN code-switching),
+        # then Edge-TTS zh-CN neural voices — bypassing English-only Cloudflare aura-2-en & EN Kokoro.
+        if effective_lang == "zh":
+            if self.omlx_base_url and self.omlx_api_key:
+                omlx_audio = await self._try_synthesize_omlx_ciga_tts(
+                    chunks=chunks, speaker=speaker, lang="zh"
+                )
+                if omlx_audio:
+                    return omlx_audio
+            return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang="zh")
+
+        # Tier 0 (English): Local LAN Kokoro-82M (free, ultra-natural podcast voices on laptop Mac)
         if self.kokoro_url and time.time() >= self._kokoro_unavailable_until:
-            kokoro_audio = await self._try_synthesize_kokoro(text=text, speaker=speaker, lang=lang)
+            kokoro_audio = await self._try_synthesize_kokoro(text=text, speaker=speaker, lang=effective_lang)
             if kokoro_audio:
                 return kokoro_audio
 
-        # Tier 0.5: Always-on Mac Mini oMLX Qwen3-TTS (ciga-tts, unlimited local neural voices)
+        # Tier 0.5 (English): Always-on Mac Mini oMLX Qwen3-TTS (ciga-tts, unlimited local neural voices)
         if self.omlx_base_url and self.omlx_api_key:
-            omlx_audio = await self._try_synthesize_omlx_ciga_tts(chunks=chunks, speaker=speaker, lang=lang)
+            omlx_audio = await self._try_synthesize_omlx_ciga_tts(
+                chunks=chunks, speaker=speaker, lang=effective_lang
+            )
             if omlx_audio:
                 return omlx_audio
 
         if time.time() < self._cf_quota_exhausted_until:
-            return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang=lang)
+            return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang=effective_lang)
 
         audio_parts: List[bytes] = []
         try:
@@ -193,7 +225,7 @@ class CloudflareSpeechService(SpeechService):
             return b"".join(audio_parts)
         except Exception as cf_err:
             logger.warning("Cloudflare TTS unavailable (%s), falling back to edge-tts", cf_err)
-            return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang=lang)
+            return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang=effective_lang)
 
     async def _try_synthesize_kokoro(
         self,
