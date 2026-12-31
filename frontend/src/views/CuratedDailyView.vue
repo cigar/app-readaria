@@ -467,6 +467,7 @@ const isTurnStreaming = computed(() => Boolean(activeDialogue.value && !activeDi
 const currentDialogueAudioSrc = computed(() => activeDialogue.value?.audio_url || streamingTurnUrl.value || '')
 const activeTopic = ref('tech')
 const topics = ref([
+  { id: 'china', name_zh: '中文精选', name_en: 'Chinese' },
   { id: 'tech', name_zh: '科技', name_en: 'Technology' },
   { id: 'finance', name_zh: '财经', name_en: 'Finance' },
   { id: 'sports', name_zh: '体育', name_en: 'Sports' },
@@ -526,9 +527,16 @@ async function loadData() {
 async function handleRefresh() {
   refreshing.value = true
   try {
-    await refreshDailyCurated()
+    const res = await refreshDailyCurated()
+    const data = res?.data || res
     await loadData()
-    showToast('已更新今日 5 主题精选')
+    if (data?.async) {
+      showToast('已启动后台刷新，最新精选将自动同步')
+      setTimeout(() => { loadData().catch(() => {}) }, 4500)
+      setTimeout(() => { loadData().catch(() => {}) }, 11000)
+    } else {
+      showToast('已更新今日全部主题精选')
+    }
   } catch {
     showToast('刷新失败，请检查后端网络')
   } finally {

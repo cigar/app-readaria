@@ -61,7 +61,7 @@ class AudioCacheCleaner:
                 "newest_file": None
             }
 
-        files = list(self.cache_dir.glob("*.mp3"))
+        files = list(self.cache_dir.rglob("*.mp3"))
 
         if not files:
             return {
@@ -115,8 +115,8 @@ class AudioCacheCleaner:
         freed_space = 0.0
         expired_files: List[Path] = []
 
-        # 查找过期文件
-        for file_path in self.cache_dir.glob("*.mp3"):
+        # 递归查找过期文件（覆盖 audio_cache 顶层及 dialogue/synth/bilingual 子目录）
+        for file_path in self.cache_dir.rglob("*.mp3"):
             try:
                 file_mtime = file_path.stat().st_mtime
                 if file_mtime < expiry_timestamp:
@@ -141,6 +141,10 @@ class AudioCacheCleaner:
                 for file_path in expired_files:
                     try:
                         file_path.unlink()
+                        for suffix in (".json", "_script.json"):
+                            sidecar = file_path.with_name(f"{file_path.stem}{suffix}")
+                            if sidecar.exists():
+                                sidecar.unlink()
                         deleted_count += 1
                     except Exception as e:
                         logger.error(f"删除文件失败 {file_path}: {e}")
@@ -172,7 +176,7 @@ class AudioCacheCleaner:
         files = []
         total_size = 0
 
-        for file_path in self.cache_dir.glob("*.mp3"):
+        for file_path in self.cache_dir.rglob("*.mp3"):
             try:
                 stat = file_path.stat()
                 files.append({
@@ -224,6 +228,10 @@ class AudioCacheCleaner:
             else:
                 try:
                     file_path.unlink()
+                    for suffix in (".json", "_script.json"):
+                        sidecar = file_path.with_name(f"{file_path.stem}{suffix}")
+                        if sidecar.exists():
+                            sidecar.unlink()
                     deleted_count += 1
                     logger.debug(f"已删除: {file_path.name}")
                 except Exception as e:
