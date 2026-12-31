@@ -92,10 +92,9 @@ def merge_mp3_segments(audio_segments: List[bytes]) -> bytes:
 
 
 def sanitize_tts_text(text: str) -> str:
-    clean_text = BeautifulSoup(text or "", "html.parser").get_text(separator=" ", strip=True)
-    clean_text = re.sub(r"\s+\n", "\n", clean_text)
-    clean_text = re.sub(r"\n{3,}", "\n\n", clean_text)
-    return clean_text.strip()
+    from backend.nlp.cloudflare_speech import sanitize_text_for_tts
+
+    return sanitize_text_for_tts(text)
 
 
 def _chunk_text_by_length(text: str, chunk_size: int) -> List[str]:

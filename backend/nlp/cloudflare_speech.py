@@ -64,6 +64,59 @@ _OMLX_CIGA_TTS_VOICE_MAP = {
 
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_SPEAKABLE_RE = re.compile(r"[A-Za-z0-9\u4e00-\u9fff]")
+_NON_SPEECH_TAGS = (
+    "script", "style", "noscript", "svg", "figure", "figcaption",
+    "img", "picture", "source", "video", "audio", "iframe", "canvas",
+    "object", "embed",
+)
+
+
+def sanitize_text_for_tts(text: str) -> str:
+    """Strip HTML figures/images, Markdown images, URLs, captions, and glitch-inducing symbols."""
+    raw = text or ""
+    if not raw.strip():
+        return ""
+
+    # 1. Strip HTML non-speech elements (especially <figure>/<figcaption>/<img>/<svg>)
+    if "<" in raw and ">" in raw:
+        try:
+            from bs4 import BeautifulSoup
+
+            soup = BeautifulSoup(raw, "html.parser")
+            for tag in soup(_NON_SPEECH_TAGS):
+                tag.decompose()
+            raw = soup.get_text(separator="\n", strip=True)
+        except Exception:
+            raw = re.sub(r"<[^>]+>", " ", raw)
+
+    # 2. Strip Markdown images ![alt](url) / ![alt][ref] and convert [label](url) -> label
+    raw = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", raw)
+    raw = re.sub(r"!\[[^\]]*\]\[[^\]]*\]", " ", raw)
+    raw = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", raw)
+
+    # 3. Strip data URIs, bare URLs, and image filenames
+    raw = re.sub(r"data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+", " ", raw)
+    raw = re.sub(r"https?://[^\s\)\]>\"']+", " ", raw)
+    raw = re.sub(r"\bwww\.[^\s\)\]>\"']+", " ", raw)
+    raw = re.sub(r"\b[\w./-]+\.(?:png|jpe?g|gif|webp|svg|bmp|heic|avif)\b", " ", raw, flags=re.IGNORECASE)
+
+    # 4. Strip Chinese image placeholder tokens & caption boilerplate
+    raw = re.sub(r"[\[【\(（]\s*图(?:片)?\s*\d*\s*[\]】\)）]", " ", raw)
+    raw = re.sub(r"(?:图片|题图|配图)来源\s*[:：][^\n。！？]*", " ", raw)
+    raw = re.sub(r"(?m)^\s*[▲▼►◄▶▪■◆●★☆]\s*[^\n]{0,60}$", " ", raw)
+
+    # 5. Strip decorative separators, zero-width chars, and emojis/pictographs that cause neural TTS noise
+    raw = re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", raw)
+    raw = re.sub(r"[\U00010000-\U0010ffff]", " ", raw)
+    raw = re.sub(r"[▲▼►◄▶▪■◆●★☆→←↑↓※•·|~^`]+", " ", raw)
+    raw = re.sub(r"[-=_*#]{3,}", " ", raw)
+
+    # 6. Normalize whitespace
+    raw = re.sub(r"[ \t]+", " ", raw)
+    raw = re.sub(r"\s*\n\s*", "\n", raw)
+    raw = re.sub(r"\n{3,}", "\n\n", raw)
+    return raw.strip()
 
 
 def _detect_effective_lang(text: str, explicit_lang: Optional[str] = None) -> str:
@@ -80,30 +133,55 @@ def _detect_effective_lang(text: str, explicit_lang: Optional[str] = None) -> st
     return "en"
 
 
-def _chunk_text_for_tts(text: str, max_chars: int = 1500) -> List[str]:
-    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
-    if not cleaned:
+def _chunk_text_for_tts(text: str, max_chars: Optional[int] = None, lang: str = "en") -> List[str]:
+    cleaned = sanitize_text_for_tts(text)
+    if not cleaned or not _SPEAKABLE_RE.search(cleaned):
         return []
-    if len(cleaned) <= max_chars:
+
+    limit = max_chars if max_chars is not None else (240 if lang == "zh" else 1200)
+    if len(cleaned) <= limit:
         return [cleaned]
 
     chunks: List[str] = []
     current = ""
-    for sent in re.split(r"(?<=[.!?。！？])\s+", cleaned):
-        if not sent:
+    # Split on Chinese sentence punctuation (no space needed), newlines, or English punctuation + space
+    parts = re.split(r"(?<=[。！？；\n])|(?<=[.!?])\s+", cleaned)
+    for sent in parts:
+        sent = sent.strip()
+        if not sent or not _SPEAKABLE_RE.search(sent):
             continue
-        if len(current) + len(sent) + 1 <= max_chars:
-            current = f"{current} {sent}".strip()
+        sep = "" if lang == "zh" else " "
+        candidate = f"{current}{sep}{sent}".strip() if current else sent
+        if len(candidate) <= limit:
+            current = candidate
         else:
             if current:
                 chunks.append(current)
-            if len(sent) <= max_chars:
+            if len(sent) <= limit:
                 current = sent
             else:
-                for i in range(0, len(sent), max_chars):
-                    chunks.append(sent[i : i + max_chars])
-                current = ""
-    if current:
+                # Secondary split on commas/clauses before hard-slicing
+                subparts = re.split(r"(?<=[，、,;；：:])", sent)
+                buf = ""
+                for sub in subparts:
+                    sub = sub.strip()
+                    if not sub or not _SPEAKABLE_RE.search(sub):
+                        continue
+                    if len(buf) + len(sub) <= limit:
+                        buf = f"{buf}{sub}"
+                    else:
+                        if buf:
+                            chunks.append(buf)
+                        if len(sub) <= limit:
+                            buf = sub
+                        else:
+                            for i in range(0, len(sub), limit):
+                                piece = sub[i : i + limit].strip()
+                                if piece and _SPEAKABLE_RE.search(piece):
+                                    chunks.append(piece)
+                            buf = ""
+                current = buf
+    if current and _SPEAKABLE_RE.search(current):
         chunks.append(current)
     return chunks
 
@@ -168,7 +246,8 @@ class CloudflareSpeechService(SpeechService):
         use_cache: bool = True,
     ) -> bytes:
         speaker = self._resolve_speaker(voice)
-        effective_lang = _detect_effective_lang(text, lang)
+        sanitized_text = sanitize_text_for_tts(text)
+        effective_lang = _detect_effective_lang(sanitized_text, lang)
         headers = {"Content-Type": "application/json"}
         if self._use_worker:
             if self.worker_secret:
@@ -176,7 +255,7 @@ class CloudflareSpeechService(SpeechService):
         else:
             headers["Authorization"] = f"Bearer {self.api_token}"
 
-        chunks = _chunk_text_for_tts(text)
+        chunks = _chunk_text_for_tts(sanitized_text, lang=effective_lang)
         if not chunks:
             return b""
 
@@ -190,11 +269,11 @@ class CloudflareSpeechService(SpeechService):
                 )
                 if omlx_audio:
                     return omlx_audio
-            return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang="zh")
+            return await self._synthesize_edge_fallback(text=sanitized_text, speaker=speaker, lang="zh")
 
         # Tier 0 (English): Local LAN Kokoro-82M (free, ultra-natural podcast voices on laptop Mac)
         if self.kokoro_url and time.time() >= self._kokoro_unavailable_until:
-            kokoro_audio = await self._try_synthesize_kokoro(text=text, speaker=speaker, lang=effective_lang)
+            kokoro_audio = await self._try_synthesize_kokoro(text=sanitized_text, speaker=speaker, lang=effective_lang)
             if kokoro_audio:
                 return kokoro_audio
 
@@ -207,7 +286,7 @@ class CloudflareSpeechService(SpeechService):
                 return omlx_audio
 
         if time.time() < self._cf_quota_exhausted_until:
-            return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang=effective_lang)
+            return await self._synthesize_edge_fallback(text=sanitized_text, speaker=speaker, lang=effective_lang)
 
         audio_parts: List[bytes] = []
         try:
@@ -225,7 +304,7 @@ class CloudflareSpeechService(SpeechService):
             return b"".join(audio_parts)
         except Exception as cf_err:
             logger.warning("Cloudflare TTS unavailable (%s), falling back to edge-tts", cf_err)
-            return await self._synthesize_edge_fallback(text=text, speaker=speaker, lang=effective_lang)
+            return await self._synthesize_edge_fallback(text=sanitized_text, speaker=speaker, lang=effective_lang)
 
     async def _try_synthesize_kokoro(
         self,
