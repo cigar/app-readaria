@@ -273,23 +273,34 @@ class OMLXStudioService:
         script_file.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
         return result
 
+    @staticmethod
+    def _morning_cache_key(day: str, lang: str, source: str = "curated", user_id: Optional[str] = None) -> str:
+        eff_lang = "zh" if str(lang or "").strip().lower().startswith("zh") else "en"
+        if source == "feeds" and user_id:
+            uid_hash = hashlib.sha256(str(user_id).encode("utf-8")).hexdigest()[:10]
+            return f"morning_{day}_feeds_{uid_hash}_{eff_lang}"
+        return f"morning_{day}_zh" if eff_lang == "zh" else f"morning_{day}"
+
     def get_cached_morning_briefing(
         self,
         issue_date: Optional[str] = None,
         lang: str = "en",
+        source: str = "curated",
+        user_id: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         import json
         from datetime import date
 
         day = issue_date or date.today().isoformat()
         eff_lang = "zh" if str(lang or "").strip().lower().startswith("zh") else "en"
-        cache_key = f"morning_{day}_zh" if eff_lang == "zh" else f"morning_{day}"
+        cache_key = self._morning_cache_key(day, eff_lang, source=source, user_id=user_id)
         meta_file = self.dialogue_dir / f"{cache_key}.json"
         audio_file = self.dialogue_dir / f"{cache_key}.mp3"
         if meta_file.exists() and audio_file.exists() and audio_file.stat().st_size > 1000:
             data = json.loads(meta_file.read_text(encoding="utf-8"))
             data["cached"] = True
             data.setdefault("lang", eff_lang)
+            data.setdefault("source", source)
             return data
         return None
 
@@ -300,35 +311,53 @@ class OMLXStudioService:
         issue_date: Optional[str] = None,
         reading_level: str = "B2",
         lang: str = "en",
+        source: str = "curated",
+        user_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Pick Top 1 headline from each curated topic and synthesize a 5-min two-host Morning Briefing (EN or ZH)."""
+        """Pick Top headlines from curated topics or user's own RSS feeds and synthesize a 5-min two-host Morning Briefing."""
         import json
         from datetime import date
         from backend.services.curated_news_service import CuratedNewsService
 
         day = issue_date or date.today().isoformat()
         eff_lang = "zh" if str(lang or "").strip().lower().startswith("zh") else "en"
-        existing = self.get_cached_morning_briefing(day, lang=eff_lang)
+        eff_source = "feeds" if str(source or "").strip().lower() == "feeds" else "curated"
+        existing = self.get_cached_morning_briefing(day, lang=eff_lang, source=eff_source, user_id=user_id)
         if existing:
             return existing
 
-        curated = CuratedNewsService(db_manager=db_manager, rss_fetcher=None).get_daily_curated(issue_date=day)
-        articles_by_topic = curated.get("articles_by_topic") or {}
         headlines = []
-        for topic_id, arts in articles_by_topic.items():
-            if arts:
-                top = arts[0]
-                headlines.append(
-                    f"[{topic_id.upper()}] {top.get('title', '')} — {(top.get('summary') or '')[:220]}"
-                )
-        if not headlines:
-            raise RuntimeError("今日精选文章尚未就绪，请先刷新今日精选")
+        if eff_source == "feeds" and user_id:
+            try:
+                user_articles = db_manager.get_user_articles(user_id, limit=6) if hasattr(db_manager, "get_user_articles") else []
+                for art in (user_articles or [])[:6]:
+                    title_str = str(art.get("title") or "").strip()
+                    summary_str = str(art.get("ai_summary") or art.get("summary") or art.get("content") or "").strip()[:220]
+                    src_name = str(art.get("feed_name") or art.get("source") or "RSS").strip()
+                    if title_str:
+                        headlines.append(f"[{src_name}] {title_str} — {summary_str}")
+            except Exception as exc:
+                logger.warning("Failed to fetch user RSS articles for feeds morning briefing: %s", exc)
+            if not headlines:
+                raise RuntimeError("你的个人订阅源暂无最新文章，请先添加订阅源或切换至精选早报")
+        else:
+            curated = CuratedNewsService(db_manager=db_manager, rss_fetcher=None).get_daily_curated(issue_date=day)
+            articles_by_topic = curated.get("articles_by_topic") or {}
+            for topic_id, arts in articles_by_topic.items():
+                if arts:
+                    top = arts[0]
+                    headlines.append(
+                        f"[{topic_id.upper()}] {top.get('title', '')} — {(top.get('summary') or '')[:220]}"
+                    )
+            if not headlines:
+                raise RuntimeError("今日精选文章尚未就绪，请先刷新今日精选")
 
         joined = "\n".join(headlines)
         if eff_lang == "zh":
+            source_desc = "你个人 RSS 订阅源的最新精选文章" if eff_source == "feeds" else "今日各领域头条（涵盖中文精选、科技、财经、体育、生活、旅行）"
             prompt = (
                 f"你正在制作《BlinkCast 今日双人早报 ({day})》—— 一档像 Google NotebookLM 一样自然好听的 10 轮中文双人播客早报。\n"
-                f"今日各领域头条（涵盖中文精选、科技、财经、体育、生活、旅行）：\n{joined}\n\n"
+                f"{source_desc}：\n{joined}\n\n"
                 "请编写 Jack（男主播，提问犀利轻松）与 Rose（女主播，解读温暖有洞察）的 10 轮口语化对话：\n"
                 "- 第 1 轮：温暖早安开场，预告今天最值得关注的 3~4 条热点。\n"
                 "- 第 2~8 轮：自然串联各个头条，讲清背景与核心影响，专有名词可自然保留英文。\n"
@@ -339,7 +368,7 @@ class OMLXStudioService:
         else:
             prompt = (
                 f"You are producing 'BlinkCast Global Morning Briefing ({day})' — a brisk, friendly 10-turn NotebookLM-style two-host English podcast for a {reading_level} CEFR Chinese learner.\n"
-                f"Today's Top headlines across Tech, Finance, Sports, Lifestyle, Travel:\n{joined}\n\n"
+                f"Today's Top headlines:\n{joined}\n\n"
                 "Write a natural 10-turn conversation between Jack and Rose:\n"
                 "- Turn 1: Warm morning intro previewing today's top stories.\n"
                 "- Turns 2-8: Cover the top headlines with smooth transitions, crisp insights, and natural spoken phrasing.\n"
@@ -368,7 +397,7 @@ class OMLXStudioService:
             turn_bytes.append(await self._synthesize_turn(turn["text"], turn["speaker"], lang=eff_lang))
 
         merged_mp3, durations_ms = self._concat_mp3_chunks_with_timings(turn_bytes, turns)
-        cache_key = f"morning_{day}_zh" if eff_lang == "zh" else f"morning_{day}"
+        cache_key = self._morning_cache_key(day, eff_lang, source=eff_source, user_id=user_id)
         audio_file = self.dialogue_dir / f"{cache_key}.mp3"
         meta_file = self.dialogue_dir / f"{cache_key}.json"
         audio_file.write_bytes(merged_mp3)
@@ -379,11 +408,15 @@ class OMLXStudioService:
             turn["end_ms"] = cursor_ms + dur_ms
             cursor_ms += dur_ms
 
-        default_title = f"今日中文双人早报 ({day})" if eff_lang == "zh" else f"今日全球外刊双人早报 ({day})"
+        if eff_source == "feeds":
+            default_title = f"我的订阅双人早报 ({day})"
+        else:
+            default_title = f"今日中文双人早报 ({day})" if eff_lang == "zh" else f"今日全球外刊双人早报 ({day})"
         result = {
             "cache_key": cache_key,
             "issue_date": day,
             "lang": eff_lang,
+            "source": eff_source,
             "podcast_title": parsed.get("podcast_title") or default_title,
             "reading_level": reading_level,
             "key_vocab": parsed.get("key_vocab") or [],

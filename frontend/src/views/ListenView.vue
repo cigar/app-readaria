@@ -24,15 +24,54 @@ const playerStore = usePlayerStore()
 const dialogueStore = useDialoguePlayerStore()
 const feedStore = useFeedStore()
 
-const podcastLoading = ref(false)
-const generating = ref(false)
 const refreshing = ref(false)
-const podcastSectionRef = ref(null)
+const archiveSectionRef = ref(null)
+const showPastPodcasts = ref(false)
 
-// 🌅 今日 5 分钟双人早报（C 位秒播）
-const morningLang = ref(localStorage.getItem('readaria_morning_lang') || 'zh')
+// 🌅 今日 5 分钟双人早报（三合一：中文精选 / 英文外刊 / 我的订阅）
+const morningModes = [
+  { id: 'zh_curated', icon: '🇨🇳', label: '中文精选', lang: 'zh', source: 'curated' },
+  { id: 'en_curated', icon: '🇺🇸', label: '英文外刊', lang: 'en', source: 'curated' },
+  { id: 'my_feeds', icon: '📡', label: '我的订阅', lang: 'zh', source: 'feeds' }
+]
+
+const initMorningMode = () => {
+  const saved = localStorage.getItem('readaria_morning_mode')
+  if (saved && morningModes.some((m) => m.id === saved)) return saved
+  const legacyLang = localStorage.getItem('readaria_morning_lang')
+  return legacyLang === 'en' ? 'en_curated' : 'zh_curated'
+}
+
+const morningMode = ref(initMorningMode())
 const morningBriefing = ref(null)
 const morningLoading = ref(false)
+
+const activeMorningConfig = computed(
+  () => morningModes.find((m) => m.id === morningMode.value) || morningModes[0]
+)
+
+const morningHeadline = computed(() => {
+  if (morningBriefing.value?.podcast_title) return morningBriefing.value.podcast_title
+  if (morningMode.value === 'en_curated') return 'Jack & Rose 5-Min Global Morning Briefing'
+  if (morningMode.value === 'my_feeds') return '我的 RSS 订阅 · 5 分钟双人早报'
+  return 'Jack & Rose 中文 5 分钟速览今日热点'
+})
+
+const morningSubtitle = computed(() => {
+  if (morningBriefing.value) {
+    return '已预生成就绪 · 点击即刻免手连听，支持逐句高亮、追问与本地离线缓存'
+  }
+  if (morningMode.value === 'en_curated') {
+    return '全英文双主播外刊头条速览，通勤磨耳朵练听力，支持逐句高亮与 AI 追问'
+  }
+  if (morningMode.value === 'my_feeds') {
+    const count = feedStore.feeds.length
+    return count > 0
+      ? `自动汇总你已订阅的 ${count} 个 RSS 源最新文章，由 Jack & Rose 娓娓道来`
+      : '添加你常看的 RSS 订阅源后，一键合成专属的 5 分钟双人早报'
+  }
+  return '串联中文精选与全球 5 大外刊头条，通勤闭眼听完今天最重要的事'
+})
 
 // 📻 一键连播电台（6 主题直连）
 const radioStations = [
@@ -54,8 +93,9 @@ function refreshOfflineList() {
 }
 
 async function loadMorningBriefing() {
+  const { lang, source } = activeMorningConfig.value
   try {
-    const res = await getMorningBriefing(null, morningLang.value)
+    const res = await getMorningBriefing(null, lang, source)
     const data = res?.data || res
     morningBriefing.value = data?.ready && data?.briefing ? data.briefing : null
   } catch {
@@ -73,34 +113,37 @@ async function loadCuratedRadio() {
 
 onMounted(async () => {
   refreshOfflineList()
-  podcastLoading.value = true
-  try {
-    await Promise.all([
-      podcastStore.fetchPodcasts().catch(() => {}),
-      loadMorningBriefing(),
-      loadCuratedRadio(),
-      feedStore.feeds.length === 0 ? feedStore.fetchFeeds().catch(() => {}) : Promise.resolve()
-    ])
-  } finally {
-    podcastLoading.value = false
-  }
+  await Promise.all([
+    podcastStore.fetchPodcasts().catch(() => {}),
+    loadMorningBriefing(),
+    loadCuratedRadio(),
+    feedStore.feeds.length === 0 ? feedStore.fetchFeeds().catch(() => {}) : Promise.resolve()
+  ])
 
-  if (route.query.scrollTo === 'podcast') {
+  if (route.query.scrollTo === 'podcast' && podcastStore.podcasts.length > 0) {
+    showPastPodcasts.value = true
     nextTick(() => {
-      podcastSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      archiveSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       router.replace({ query: {} })
     })
   }
 })
 
-async function toggleMorningLang() {
-  morningLang.value = morningLang.value === 'zh' ? 'en' : 'zh'
-  localStorage.setItem('readaria_morning_lang', morningLang.value)
+async function selectMorningMode(modeId) {
+  if (morningLoading.value || morningMode.value === modeId) return
+  morningMode.value = modeId
+  localStorage.setItem('readaria_morning_mode', modeId)
   morningBriefing.value = null
   await loadMorningBriefing()
 }
 
 async function handlePlayMorningBriefing() {
+  const { lang, source } = activeMorningConfig.value
+  if (source === 'feeds' && feedStore.feeds.length === 0) {
+    showToast('请先添加至少 1 个 RSS 订阅源')
+    router.push({ name: 'feed-manage' })
+    return
+  }
   dialogueStore.primeAudioGesture()
   activateAudioSource('dialogue')
   if (morningBriefing.value) {
@@ -113,7 +156,7 @@ async function handlePlayMorningBriefing() {
   dialogueStore.isPreparingScript = true
   dialogueStore.isSheetOpen = true
   try {
-    const res = await generateMorningBriefing(null, morningLang.value)
+    const res = await generateMorningBriefing(null, lang, source)
     const data = res?.data || res
     dialogueStore.isPreparingScript = false
     if (data?.briefing) {
@@ -125,7 +168,7 @@ async function handlePlayMorningBriefing() {
   } catch (err) {
     dialogueStore.isPreparingScript = false
     dialogueStore.isSheetOpen = false
-    showToast(err?.response?.data?.detail || '每日早报生成失败，请稍后重试')
+    showToast(err?.response?.data?.detail || '早报生成失败，请稍后重试')
   } finally {
     morningLoading.value = false
   }
@@ -197,7 +240,6 @@ const isFloatingBarActive = computed(() =>
   )
 )
 const showColdResumeBanner = computed(() => Boolean(playerStore.currentArticle) && !isFloatingBarActive.value)
-const showPersonalRssPodcasts = computed(() => feedStore.feeds.length > 0 || podcastStore.podcasts.length > 0)
 
 const activeSessionTitle = computed(() => playerStore.currentArticle?.title || '')
 const activeSessionSub = computed(() =>
@@ -223,17 +265,6 @@ const resumeActiveSession = async () => {
 }
 
 const queueMinutes = computed(() => Math.max(1, queueStore.length * 5))
-const latestPodcast = computed(() => podcastStore.latestPodcast)
-const todayPodcast = computed(() => podcastStore.todayPodcast)
-const podcastActionDisabled = computed(() => generating.value || podcastStore.isTodayPodcastInProgress)
-const podcastActionLoading = computed(() => generating.value || podcastStore.isTodayPodcastInProgress)
-const podcastActionLabel = computed(() => {
-  if (podcastStore.isTodayPodcastCompleted) return t('podcast.listenToday')
-  if (podcastStore.isTodayPodcastInProgress) return t('podcast.generatingToday')
-  if (podcastStore.todayPodcastStatus === 'failed') return t('podcast.retryGenerate')
-  return latestPodcast.value ? t('podcast.generate') : t('podcast.generateFirst')
-})
-
 const playAll = () => queueStore.playAll()
 
 const openArticle = (article) => {
@@ -283,28 +314,6 @@ const clearQueue = async () => {
 const isQueueItemPlaying = (article) => {
   if (!playerStore.currentArticle) return false
   return playerStore.currentArticle.url === article.url
-}
-
-const onGenerate = async () => {
-  if (generating.value) return
-  generating.value = true
-  try {
-    const result = await podcastStore.generatePodcast()
-    if (result.status === 'completed') showToast(t('podcast.alreadyGenerated'))
-    else if (result.status === 'pending' || result.status === 'generating') showToast(t('podcast.generateInProgress'))
-    else showToast(t('podcast.generateStarted'))
-  } catch (error) {
-    const detail = error.response?.data?.detail
-    showToast((typeof detail === 'string' ? detail : null) || error.response?.data?.message || t('podcast.generateFailed'))
-  } finally {
-    generating.value = false
-  }
-}
-
-const onPodcastAction = () => {
-  if (podcastStore.isTodayPodcastCompleted && todayPodcast.value) viewPodcast(todayPodcast.value, true)
-  else if (podcastStore.isTodayPodcastInProgress) showToast(t('podcast.generateInProgress'))
-  else onGenerate()
 }
 
 const viewPodcast = (podcast, autoPlay = false) => {
@@ -375,25 +384,30 @@ const onRefresh = async () => {
           <van-icon name="arrow" class="resume-arrow" />
         </section>
 
-        <!-- 2. C 位主角：今日 5 分钟双人早报（中/英一键切换 + 1 秒开播） -->
+        <!-- 2. C 位主角：今日 5 分钟双人早报（中文精选 / 英文外刊 / 我的订阅 三合一） -->
         <section class="listen-hero morning-card">
-          <div class="morning-top-row">
-            <p class="section-kicker" style="margin:0;">🌅 今日 5 分钟双人早报</p>
+          <p class="section-kicker" style="margin:0 0 10px;">🌅 今日 5 分钟双人早报</p>
+
+          <div class="mode-segmented" role="tablist" aria-label="早报来源切换">
             <button
+              v-for="m in morningModes"
+              :key="m.id"
               type="button"
-              class="lang-pill"
+              role="tab"
+              :aria-selected="morningMode === m.id"
+              class="mode-seg-btn"
+              :class="{ active: morningMode === m.id }"
               :disabled="morningLoading"
-              @click="toggleMorningLang"
+              @click="selectMorningMode(m.id)"
             >
-              {{ morningLang === 'zh' ? '🇨🇳 中文版 · 切英文' : '🇺🇸 英文版 · 切中文' }}
+              <span>{{ m.icon }}</span>
+              <span>{{ m.label }}</span>
             </button>
           </div>
-          <h1>
-            {{ morningBriefing?.podcast_title || (morningLang === 'zh' ? 'Jack & Rose 中文 5 分钟速览今日热点' : 'Jack & Rose 5-Min Global Morning Briefing') }}
-          </h1>
-          <p>
-            {{ morningBriefing ? '已预生成就绪 · 点击即刻免手连听，支持逐句高亮、追问与本地离线缓存' : '串联中文精选与全球 5 大外刊头条，通勤闭眼听完今天最重要的事' }}
-          </p>
+
+          <h1>{{ morningHeadline }}</h1>
+          <p>{{ morningSubtitle }}</p>
+
           <div class="hero-actions">
             <van-button
               round
@@ -402,15 +416,20 @@ const onRefresh = async () => {
               :disabled="morningLoading"
               @click="handlePlayMorningBriefing"
             >
-              {{ morningBriefing ? '▶ 立即秒播早报' : '✨ 生成并播放早报' }}
+              {{ morningBriefing ? '▶ 立即秒播早报' : (morningMode === 'my_feeds' ? '✨ 生成我的订阅早报' : '✨ 生成并播放早报') }}
             </van-button>
-            <van-button round plain class="soft-button" @click="router.push({ name: 'curated-daily' })">
-              浏览全部精选
+            <van-button
+              round
+              plain
+              class="soft-button"
+              @click="router.push({ name: morningMode === 'my_feeds' ? 'feed-manage' : 'curated-daily' })"
+            >
+              {{ morningMode === 'my_feeds' ? '管理订阅源' : '浏览全部精选' }}
             </van-button>
           </div>
         </section>
 
-        <!-- 3. 场景化一键连播电台（6 主题直连，点一下连听 10 篇） -->
+        <!-- 3. 场景化一键连播电台（6 主题直连，点一下连听多篇） -->
         <section class="listen-card">
           <div class="card-head">
             <div>
@@ -442,7 +461,7 @@ const onRefresh = async () => {
           </div>
         </section>
 
-        <!-- 4. 我的待听队列（空队列自动折叠为单行轻量提示，不占满半屏） -->
+        <!-- 4. 我的待听队列（空队列自动折叠为单行轻量提示） -->
         <section class="listen-card" :class="{ 'listen-card--compact': queueStore.isEmpty }">
           <div class="card-head">
             <div>
@@ -512,61 +531,38 @@ const onRefresh = async () => {
           </div>
         </section>
 
-        <!-- 6. 个人 RSS 订阅播客（仅当用户有 RSS 订阅或往期播客时展示，降级为次级卡片不与早报打架） -->
-        <section v-if="showPersonalRssPodcasts" ref="podcastSectionRef" class="listen-card">
-          <div class="card-head">
-            <div>
-              <p class="section-kicker">我的 RSS 订阅播客</p>
-              <h2>按个人订阅源生成的每日回顾</h2>
-            </div>
-          </div>
-
-          <div v-if="latestPodcast" class="podcast-highlight" @click="viewPodcast(latestPodcast)">
-            <div class="podcast-mark">▶</div>
-            <div>
-              <strong>{{ latestPodcast.title }}</strong>
-              <p>
-                {{ getStatusText(latestPodcast.generation_status) }}
-                <span v-if="latestPodcast.duration"> · {{ formatDuration(latestPodcast.duration) }}</span>
-                · {{ formatDate(latestPodcast.created_at) }}
-              </p>
-            </div>
-          </div>
-
-          <div v-else class="empty-state">
-            <p>{{ $t('podcast.empty') }}</p>
-          </div>
-
-          <van-button
-            round
-            type="primary"
-            :loading="podcastActionLoading"
-            :disabled="podcastActionDisabled"
-            :loading-text="$t('podcast.generatingToday')"
-            @click="onPodcastAction"
+        <!-- 6. 往期订阅播客归档（极简折叠条，仅在有历史播客时显示，不与早报主卡竞争） -->
+        <section
+          v-if="podcastStore.podcasts.length > 0"
+          ref="archiveSectionRef"
+          class="listen-card listen-card--compact"
+        >
+          <button
+            type="button"
+            class="archive-toggle-row"
+            :aria-expanded="showPastPodcasts"
+            @click="showPastPodcasts = !showPastPodcasts"
           >
-            {{ podcastActionLabel }}
-          </van-button>
-        </section>
+            <span class="archive-toggle-left">
+              <span>🎧</span>
+              <span>往期订阅播客归档</span>
+              <span class="archive-badge">{{ podcastStore.podcasts.length }}</span>
+            </span>
+            <van-icon :name="showPastPodcasts ? 'arrow-up' : 'arrow-down'" class="archive-chevron" />
+          </button>
 
-        <section v-if="podcastStore.podcasts.length > 1" class="listen-card">
-          <p class="section-kicker">{{ $t('listen.earlier') }}</p>
-          <div class="earlier-list">
+          <div v-if="showPastPodcasts" class="earlier-list">
             <div
-              v-for="podcast in podcastStore.podcasts.slice(1, 4)"
+              v-for="podcast in podcastStore.podcasts.slice(0, 6)"
               :key="podcast.id"
               class="earlier-item"
               @click="viewPodcast(podcast)"
             >
-              <strong>{{ podcast.title }}</strong>
+              <strong class="offline-title">{{ podcast.title }}</strong>
               <span>{{ formatDate(podcast.created_at) }}</span>
             </div>
           </div>
         </section>
-
-        <van-loading v-if="podcastLoading && podcastStore.podcasts.length === 0" class="loading" type="spinner">
-          {{ $t('common.loading') }}
-        </van-loading>
       </main>
     </van-pull-refresh>
   </div>
@@ -663,29 +659,39 @@ const onRefresh = async () => {
   background: linear-gradient(155deg, var(--readaria-accent-soft) 0%, var(--readaria-surface) 58%);
 }
 
-.morning-top-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-  flex-wrap: wrap;
+.mode-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--readaria-stone);
+  border: 1px solid var(--readaria-border);
+  margin-bottom: 14px;
 }
 
-.lang-pill {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--readaria-border);
-  background: var(--readaria-elevated);
-  color: var(--readaria-ink);
-  font-size: 11px;
+.mode-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--readaria-muted);
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.listen-card--accent {
-  background: linear-gradient(180deg, var(--readaria-accent-soft), var(--readaria-surface));
+.mode-seg-btn.active {
+  background: var(--readaria-surface);
+  color: var(--readaria-ink);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
 .section-kicker {
@@ -705,8 +711,8 @@ const onRefresh = async () => {
 }
 
 .listen-hero h1 {
-  font-size: clamp(21px, 5.6vw, 26px);
-  line-height: 1.24;
+  font-size: clamp(20px, 5.4vw, 25px);
+  line-height: 1.26;
   margin: 0 0 8px;
 }
 
@@ -717,8 +723,6 @@ const onRefresh = async () => {
 }
 
 .listen-hero p,
-.empty-state p,
-.podcast-highlight p,
 .compact-empty-hint {
   color: var(--readaria-muted);
   line-height: 1.55;
@@ -736,7 +740,7 @@ const onRefresh = async () => {
 }
 
 .hero-actions {
-  margin-top: 14px;
+  margin-top: 16px;
 }
 
 .hero-actions .van-button {
@@ -759,6 +763,7 @@ const onRefresh = async () => {
   font-weight: 600;
   padding: 4px 2px;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .radio-grid {
@@ -777,6 +782,7 @@ const onRefresh = async () => {
   border: 1px solid var(--readaria-border);
   background: var(--readaria-elevated);
   text-align: left;
+  cursor: pointer;
   transition: transform 0.12s ease, border-color 0.15s ease;
 }
 
@@ -820,13 +826,6 @@ const onRefresh = async () => {
   text-overflow: ellipsis;
 }
 
-.empty-state {
-  display: grid;
-  gap: 12px;
-  margin-top: 10px;
-  margin-bottom: 12px;
-}
-
 .queue-list,
 .earlier-list {
   display: grid;
@@ -835,13 +834,17 @@ const onRefresh = async () => {
 }
 
 .queue-item,
-.earlier-item,
-.podcast-highlight {
+.earlier-item {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 10px 0;
   border-bottom: 1px solid var(--readaria-border);
+}
+
+.earlier-item:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
 }
 
 .queue-list .queue-item {
@@ -870,8 +873,7 @@ const onRefresh = async () => {
   color: var(--readaria-accent);
 }
 
-.queue-index,
-.podcast-mark {
+.queue-index {
   width: 30px;
   height: 30px;
   border-radius: 999px;
@@ -892,8 +894,7 @@ const onRefresh = async () => {
 }
 
 .queue-body strong,
-.earlier-item strong,
-.podcast-highlight strong {
+.earlier-item strong {
   color: var(--readaria-ink);
   font-size: 14px;
 }
@@ -902,6 +903,7 @@ const onRefresh = async () => {
 .earlier-item span {
   color: var(--readaria-muted);
   font-size: 12px;
+  flex-shrink: 0;
 }
 
 .earlier-item {
@@ -925,6 +927,7 @@ const onRefresh = async () => {
   padding: 4px 10px;
   font-size: 12px;
   flex-shrink: 0;
+  cursor: pointer;
 }
 
 .clear-button {
@@ -935,12 +938,42 @@ const onRefresh = async () => {
   font-size: 13px;
   text-align: left;
   padding: 6px 0;
+  cursor: pointer;
 }
 
-.loading {
+.archive-toggle-row {
+  width: 100%;
   display: flex;
-  justify-content: center;
-  padding: 24px 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  color: var(--readaria-ink);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.archive-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.archive-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--readaria-accent-soft);
+  color: var(--readaria-accent);
+}
+
+.archive-chevron {
+  color: var(--readaria-muted);
+  font-size: 14px;
 }
 
 @media (min-width: 768px) {

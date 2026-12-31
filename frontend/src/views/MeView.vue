@@ -10,6 +10,9 @@ import { useUserStore } from '@/stores/userStore'
 import { usePwaStore } from '@/stores/pwaStore'
 import { logout as logoutApi, deleteAccount, updateLanguage, updateAutoPodcast, updateTtsVoices } from '@/api/auth'
 import { getTtsVoices } from '@/api/tts'
+import { getLearningProfile, listVocab } from '@/api/learning'
+import { getStudyStats } from '@/api/omlx'
+import { listCachedAudios } from '@/utils/offlineAudioCache'
 import VoicePicker from '@/components/VoicePicker.vue'
 import { exportOpml, importOpml } from '@/api/feeds'
 import { setLocale } from '@/i18n'
@@ -29,14 +32,70 @@ const importing = ref(false)
 const currentUser = computed(() => userStore.user)
 const showDeleteConfirm = ref(false)
 const deletePassword = ref('')
-const settingsExpanded = ref([]) // van-collapse: empty = collapsed
+const settingsExpanded = ref([])
 
 // Feedback dialog
 const showFeedback = ref(false)
 const feedbackText = ref('')
 const feedbackAttachLogs = ref(false)
 
+// 个人学习与离线实时统计
+const streakDays = ref(0)
+const cefrLevel = ref('—')
+const dueVocabCount = ref(0)
+const offlineAudioCount = ref(0)
+
+const quickEntries = computed(() => [
+  {
+    icon: '🌍',
+    title: '每日精选',
+    sub: '6 大中英主题',
+    routeName: 'curated-daily'
+  },
+  {
+    icon: '✨',
+    title: '分级精读',
+    sub: '语法与生词本',
+    routeName: 'learning-hub'
+  },
+  {
+    icon: '🔖',
+    title: t('me.mySaved'),
+    sub: '精选文章归档',
+    routeName: 'saved'
+  },
+  {
+    icon: '⚙️',
+    title: t('me.manageFeeds'),
+    sub: `${feedStore.feeds.length} 个订阅源`,
+    routeName: 'feed-manage'
+  }
+])
+
+async function loadProfileStats() {
+  offlineAudioCount.value = listCachedAudios().length
+  const [statsRes, profileRes, vocabRes] = await Promise.allSettled([
+    getStudyStats(),
+    getLearningProfile(),
+    listVocab(true)
+  ])
+  if (statsRes.status === 'fulfilled') {
+    const s = statsRes.value?.data || statsRes.value || {}
+    streakDays.value = Number(s.streak_days || 0)
+  }
+  if (profileRes.status === 'fulfilled') {
+    const p = profileRes.value?.data || profileRes.value || {}
+    cefrLevel.value = p.reading_level || '未测评'
+  }
+  if (vocabRes.status === 'fulfilled') {
+    const v = vocabRes.value?.data || vocabRes.value || {}
+    const items = Array.isArray(v) ? v : (v.items || v.vocab || [])
+    dueVocabCount.value = items.length
+  }
+}
+
 onMounted(async () => {
+  loadProfileStats()
   if (feedStore.feeds.length === 0) {
     try {
       await feedStore.fetchFeeds()
@@ -46,11 +105,10 @@ onMounted(async () => {
   }
 })
 
-// 响应式 consent 状态（避免直接从 localStorage 读导致开关不刷新）
+// 响应式 consent 状态
 const analyticsConsent = ref(localStorage.getItem('readaria_cookie_consent') === 'accepted')
 const analyticsEnabled = computed(() => analyticsConsent.value)
 
-// 同步其他组件（如 CookieConsent banner）对 localStorage 的修改
 let storageListener = null
 let consentChangeListener = null
 onMounted(() => {
@@ -61,7 +119,6 @@ onMounted(() => {
   }
   window.addEventListener('storage', storageListener)
 
-  // 同 tab 内 CookieConsent.vue 通过 CustomEvent 同步
   consentChangeListener = (e) => {
     if (e.detail?.consent) {
       analyticsConsent.value = e.detail.consent === 'accepted'
@@ -88,7 +145,6 @@ const toggleAnalytics = (enabled) => {
       initPostHog(posthogKey)
     } else if (posthog.__loaded) {
       posthog.opt_in_capturing()
-      // re-identify 当前登录用户
       try {
         if (userStore.isLoggedIn && userStore.user) {
           posthog.identify(userStore.user.id, {
@@ -112,7 +168,7 @@ const toggleAnalytics = (enabled) => {
 }
 
 const handleExportData = async () => {
-  const toast = showLoadingToast({ message: t('me.dataExporting'), duration: 0, forbidClick: true })
+  showLoadingToast({ message: t('me.dataExporting'), duration: 0, forbidClick: true })
   try {
     const res = await request({ url: '/api/auth/data-export', method: 'get', responseType: 'blob' })
     const data = res.data || res
@@ -154,16 +210,14 @@ const handleDeleteAccount = async () => {
       confirmButtonColor: '#ee0a24'
     })
   } catch {
-    return // user cancelled
+    return
   }
 
-  // OAuth users (Google) don't have a password — skip password input
   if (isOAuthUser.value) {
     await doDeleteAccount()
     return
   }
 
-  // Show password input dialog for password-registered users
   deletePassword.value = ''
   showDeleteConfirm.value = true
 }
@@ -179,7 +233,7 @@ const beforeDeleteClose = (action) => {
 }
 
 const doDeleteAccount = async () => {
-  const toast = showLoadingToast({ message: t('common.loading'), duration: 0, forbidClick: true })
+  showLoadingToast({ message: t('common.loading'), duration: 0, forbidClick: true })
   try {
     await deleteAccount(deletePassword.value)
     closeToast()
@@ -227,7 +281,6 @@ const onLangSelect = async (action) => {
   showLangPicker.value = false
   try {
     await updateLanguage(action.value)
-    // 同步更新本地用户信息
     if (userStore.user) {
       userStore.user.preferred_language = action.value
     }
@@ -277,7 +330,6 @@ const voiceCellLabel = (lang) => {
   if (!voiceId) return t('me.voiceDefault')
   const hit = (voiceCatalog.value[lang] || []).find(v => v.id === voiceId)
   if (hit) return hit.name
-  // 目录未加载时从音色 id 提取可读名（如 zh-CN-YunyangNeural → Yunyang）
   const m = voiceId.match(/^[a-z]{2}-[A-Z]{2}-([A-Za-z]+)/)
   return m ? m[1] : voiceId
 }
@@ -307,7 +359,7 @@ const openFeedback = () => {
 
 const submitFeedback = async () => {
   if (!feedbackText.value.trim()) return
-  const toast = showLoadingToast({ message: t('common.loading'), duration: 0, forbidClick: true })
+  showLoadingToast({ message: t('common.loading'), duration: 0, forbidClick: true })
   try {
     const payload = {
       message: feedbackText.value,
@@ -327,12 +379,11 @@ const submitFeedback = async () => {
   } catch {
     closeToast()
     showToast({ message: t('me.feedbackFailed'), icon: 'fail' })
-    // 保持对话框打开，让用户可以重试
   }
 }
 
 const handleExportOpml = async () => {
-  const toast = showLoadingToast({ message: t('me.opmlExporting'), duration: 0, forbidClick: true })
+  showLoadingToast({ message: t('me.opmlExporting'), duration: 0, forbidClick: true })
   try {
     const res = await exportOpml()
     const blob = new Blob([res.data || res], { type: 'application/xml' })
@@ -358,7 +409,6 @@ const handleImportOpml = async (event) => {
   const file = event.target.files?.[0]
   if (!file) return
 
-  // Reset input so same file can be selected again
   event.target.value = ''
 
   if (!file.name.endsWith('.opml') && !file.name.endsWith('.xml')) {
@@ -367,7 +417,7 @@ const handleImportOpml = async (event) => {
   }
 
   importing.value = true
-  const toast = showLoadingToast({ message: t('me.opmlImporting'), duration: 0, forbidClick: true })
+  showLoadingToast({ message: t('me.opmlImporting'), duration: 0, forbidClick: true })
   try {
     const res = await importOpml(file)
     const data = res.data || res
@@ -381,7 +431,6 @@ const handleImportOpml = async (event) => {
     })
     showDialog({ title: t('me.opmlImportDone'), message: msg })
 
-    // Refresh feed list
     if (data.imported > 0) {
       await feedStore.fetchFeeds(true)
     }
@@ -397,128 +446,207 @@ const handleImportOpml = async (event) => {
   <div class="me-view">
     <van-nav-bar :title="$t('me.title')" fixed placeholder />
 
-    <!-- User info card -->
-    <div class="user-card">
-      <div class="avatar">{{ currentUser?.username?.charAt(0).toUpperCase() || 'U' }}</div>
-      <div class="user-info">
-        <div class="username">{{ currentUser?.username || $t('me.notLoggedIn') }}</div>
-        <div class="email">{{ currentUser?.email || '' }}</div>
-      </div>
-    </div>
-
-    <!-- My content -->
-    <van-cell-group inset :title="$t('me.myContent')">
-      <van-cell title="每日外刊精选（5 主题）" label="科技 / 财经 / 体育 / 生活 / 旅行" is-link @click="router.push({ name: 'curated-daily' })" />
-      <van-cell title="分级精读与生词本" label="CEFR 等级测试、超纲词与长难句解析" is-link @click="router.push({ name: 'learning-hub' })" />
-      <van-cell :title="$t('me.manageFeeds')" is-link @click="router.push({ name: 'feed-manage' })" />
-      <van-cell :title="$t('me.mySaved')" is-link @click="router.push({ name: 'saved' })" />
-    </van-cell-group>
-
-    <!-- PWA install entry (only shown when app is not yet installed) -->
-    <div
-      v-if="pwaStore.shouldShowInstallEntry"
-      class="install-card"
-      role="button"
-      tabindex="0"
-      :aria-label="$t('me.installApp')"
-      @click="handleInstallApp"
-      @keydown.enter.prevent="handleInstallApp"
-      @keydown.space.prevent="handleInstallApp"
-    >
-      <div class="install-card-icon">
-        <img src="/pwa-192x192.png" alt="Readaria" />
-      </div>
-      <div class="install-card-text">
-        <div class="install-card-title">{{ $t('me.installApp') }}</div>
-        <div class="install-card-subtitle">
-          {{ (pwaStore.isIos && pwaStore.isSafari) ? $t('me.installAppDescIos') : $t('me.installAppDescAndroid') }}
-        </div>
-      </div>
-      <van-icon name="arrow" class="install-card-arrow" />
-    </div>
-
-    <!-- OPML -->
-    <van-cell-group inset :title="$t('me.opmlTitle')">
-      <van-cell :title="$t('me.opmlImport')" is-link @click="triggerImportOpml" />
-      <van-cell :title="$t('me.opmlExport')" is-link @click="handleExportOpml" />
-      <input ref="fileInput" type="file" accept=".opml,.xml" style="display:none" @change="handleImportOpml" />
-    </van-cell-group>
-
-    <!-- Settings -->
-    <van-cell-group inset :title="$t('me.settings')">
-      <van-cell title="外观主题" label="暖纸日间 / 暖夜深色，支持跟随系统">
-        <template #right-icon>
-          <div class="theme-segmented" role="radiogroup" aria-label="外观主题">
-            <button
-              type="button"
-              class="theme-seg-btn"
-              :class="{ active: themeMode === 'auto' }"
-              @click="setTheme('auto')"
-            >
-              自动
-            </button>
-            <button
-              type="button"
-              class="theme-seg-btn"
-              :class="{ active: themeMode === 'light' }"
-              @click="setTheme('light')"
-            >
-              ☀️ 日间
-            </button>
-            <button
-              type="button"
-              class="theme-seg-btn"
-              :class="{ active: themeMode === 'dark' }"
-              @click="setTheme('dark')"
-            >
-              🌙 夜间
-            </button>
+    <main class="me-shell">
+      <!-- 1. 顶部个人名片 + 实时学习状态条 -->
+      <section class="profile-hero">
+        <div class="profile-top">
+          <div class="avatar">{{ currentUser?.username?.charAt(0).toUpperCase() || 'U' }}</div>
+          <div class="user-info">
+            <div class="username-row">
+              <h1 class="username">{{ currentUser?.username || $t('me.notLoggedIn') }}</h1>
+              <button
+                type="button"
+                class="cefr-pill"
+                @click="router.push({ name: 'learning-hub' })"
+              >
+                {{ cefrLevel === '未测评' ? '等级测评 ›' : `CEFR ${cefrLevel}` }}
+              </button>
+            </div>
+            <div class="email">{{ currentUser?.email || '' }}</div>
           </div>
-        </template>
-      </van-cell>
-      <van-cell
-        :title="$t('me.language')"
-        :value="locale === 'en' ? 'English' : '中文'"
-        is-link
-        @click="showLangPicker = true"
-      />
-      <van-cell
-        :title="$t('me.ttsVoiceZh')"
-        :value="voiceCellLabel('zh')"
-        is-link
-        @click="openVoicePicker('zh')"
-      />
-      <van-cell
-        :title="$t('me.ttsVoiceEn')"
-        :value="voiceCellLabel('en')"
-        is-link
-        @click="openVoicePicker('en')"
-      />
-      <van-cell :title="$t('me.autoPodcast')">
-        <template #right-icon>
-          <van-switch
-            :model-value="currentUser?.auto_podcast_enabled ?? true"
-            @update:model-value="onAutoPodcastChange"
-            size="20px"
+        </div>
+
+        <div class="stats-strip">
+          <button type="button" class="stat-item" @click="router.push({ name: 'learning-hub' })">
+            <strong>🔥 {{ streakDays }}<small>天</small></strong>
+            <span>连续学习</span>
+          </button>
+          <button type="button" class="stat-item" @click="router.push({ name: 'learning-hub' })">
+            <strong>{{ cefrLevel }}</strong>
+            <span>阅读等级</span>
+          </button>
+          <button type="button" class="stat-item" @click="router.push({ name: 'learning-hub' })">
+            <strong>{{ dueVocabCount }}</strong>
+            <span>待复习词</span>
+          </button>
+          <button type="button" class="stat-item" @click="router.push({ name: 'listen' })">
+            <strong>{{ offlineAudioCount }}</strong>
+            <span>本地离线</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 2. 快捷功能宫格（移动端 2x2 / 平板桌面 4 列） -->
+      <section class="quick-grid" aria-label="快捷入口">
+        <button
+          v-for="entry in quickEntries"
+          :key="entry.routeName"
+          type="button"
+          class="quick-tile"
+          @click="router.push({ name: entry.routeName })"
+        >
+          <span class="quick-icon">{{ entry.icon }}</span>
+          <span class="quick-copy">
+            <strong>{{ entry.title }}</strong>
+            <small>{{ entry.sub }}</small>
+          </span>
+        </button>
+      </section>
+
+      <!-- 3. PWA 安装引导卡（未安装时显示） -->
+      <div
+        v-if="pwaStore.shouldShowInstallEntry"
+        class="install-card"
+        role="button"
+        tabindex="0"
+        :aria-label="$t('me.installApp')"
+        @click="handleInstallApp"
+        @keydown.enter.prevent="handleInstallApp"
+        @keydown.space.prevent="handleInstallApp"
+      >
+        <div class="install-card-icon">
+          <img src="/pwa-192x192.png" alt="Readaria" />
+        </div>
+        <div class="install-card-text">
+          <div class="install-card-title">{{ $t('me.installApp') }}</div>
+          <div class="install-card-subtitle">
+            {{ (pwaStore.isIos && pwaStore.isSafari) ? $t('me.installAppDescIos') : $t('me.installAppDescAndroid') }}
+          </div>
+        </div>
+        <van-icon name="arrow" class="install-card-arrow" />
+      </div>
+
+      <!-- 4. 外观与语音播报偏好 -->
+      <section class="me-group">
+        <p class="group-kicker">外观与语音播报</p>
+        <div class="group-card">
+          <van-cell title="外观主题" label="暖纸日间 / 暖夜深色，支持跟随系统">
+            <template #right-icon>
+              <div class="theme-segmented" role="radiogroup" aria-label="外观主题">
+                <button
+                  type="button"
+                  class="theme-seg-btn"
+                  :class="{ active: themeMode === 'auto' }"
+                  @click="setTheme('auto')"
+                >
+                  自动
+                </button>
+                <button
+                  type="button"
+                  class="theme-seg-btn"
+                  :class="{ active: themeMode === 'light' }"
+                  @click="setTheme('light')"
+                >
+                  ☀️ 日间
+                </button>
+                <button
+                  type="button"
+                  class="theme-seg-btn"
+                  :class="{ active: themeMode === 'dark' }"
+                  @click="setTheme('dark')"
+                >
+                  🌙 夜间
+                </button>
+              </div>
+            </template>
+          </van-cell>
+          <van-cell
+            :title="$t('me.language')"
+            :value="locale === 'en' ? 'English' : '中文'"
+            is-link
+            @click="showLangPicker = true"
           />
-        </template>
-      </van-cell>
-      <van-cell :title="$t('me.analytics')" :label="$t('me.analyticsDesc')">
-        <template #right-icon>
-          <van-switch
-            :model-value="analyticsEnabled"
-            @update:model-value="toggleAnalytics"
-            size="20px"
+          <van-cell
+            :title="$t('me.ttsVoiceZh')"
+            :value="voiceCellLabel('zh')"
+            is-link
+            @click="openVoicePicker('zh')"
           />
-        </template>
-      </van-cell>
-      <van-cell
-        :title="$t('me.feedback')"
-        :label="$t('me.feedbackDesc')"
-        is-link
-        @click="openFeedback"
-      />
-    </van-cell-group>
+          <van-cell
+            :title="$t('me.ttsVoiceEn')"
+            :value="voiceCellLabel('en')"
+            is-link
+            @click="openVoicePicker('en')"
+          />
+          <van-cell :title="$t('me.autoPodcast')">
+            <template #right-icon>
+              <van-switch
+                :model-value="currentUser?.auto_podcast_enabled ?? true"
+                @update:model-value="onAutoPodcastChange"
+                size="20px"
+              />
+            </template>
+          </van-cell>
+        </div>
+      </section>
+
+      <!-- 5. 订阅数据与反馈 -->
+      <section class="me-group">
+        <p class="group-kicker">订阅数据与反馈</p>
+        <div class="group-card">
+          <van-cell :title="$t('me.opmlImport')" is-link @click="triggerImportOpml" />
+          <van-cell :title="$t('me.opmlExport')" is-link @click="handleExportOpml" />
+          <input ref="fileInput" type="file" accept=".opml,.xml" style="display:none" @change="handleImportOpml" />
+          <van-cell :title="$t('me.analytics')" :label="$t('me.analyticsDesc')">
+            <template #right-icon>
+              <van-switch
+                :model-value="analyticsEnabled"
+                @update:model-value="toggleAnalytics"
+                size="20px"
+              />
+            </template>
+          </van-cell>
+          <van-cell
+            :title="$t('me.feedback')"
+            :label="$t('me.feedbackDesc')"
+            is-link
+            @click="openFeedback"
+          />
+        </div>
+      </section>
+
+      <!-- 6. 关于与隐私（默认折叠） -->
+      <section class="me-group">
+        <van-collapse v-model="settingsExpanded" class="settings-collapse">
+          <van-collapse-item name="advanced" :title="$t('me.about')">
+            <van-cell :title="$t('me.dataExport')" is-link @click="handleExportData" />
+            <van-cell :title="$t('me.privacyPolicy')" is-link @click="router.push({ name: 'privacy' })" />
+            <van-cell :title="$t('me.termsOfService')" is-link @click="router.push({ name: 'terms' })" />
+            <van-cell :title="$t('me.contactUs')" is-link @click="handleContactUs" />
+            <van-cell
+              :title="$t('me.deleteAccount')"
+              title-class="danger-text"
+              is-link
+              @click="handleDeleteAccount"
+            />
+          </van-collapse-item>
+        </van-collapse>
+      </section>
+
+      <!-- 7. 退出登录 -->
+      <div class="logout-section">
+        <van-button
+          type="danger"
+          plain
+          block
+          round
+          class="logout-btn"
+          @click="handleLogout"
+        >
+          {{ $t('me.logout') }}
+        </van-button>
+      </div>
+    </main>
 
     <!-- Language picker -->
     <van-action-sheet
@@ -539,40 +667,6 @@ const handleImportOpml = async (event) => {
       :model-value="voicePickerLang === 'zh' ? (currentUser?.tts_voice_zh ?? null) : (currentUser?.tts_voice_en ?? null)"
       @select="onVoiceSelect"
     />
-
-    <!-- Advanced settings (collapsed by default) -->
-    <van-collapse v-model="settingsExpanded" class="settings-collapse">
-      <van-collapse-item name="advanced" :title="$t('me.about')">
-        <van-cell-group inset>
-          <van-cell :title="$t('me.dataExport')" is-link @click="handleExportData" />
-          <van-cell :title="$t('me.privacyPolicy')" is-link @click="router.push({ name: 'privacy' })" />
-          <van-cell :title="$t('me.termsOfService')" is-link @click="router.push({ name: 'terms' })" />
-          <van-cell
-            :title="$t('me.contactUs')"
-            is-link
-            @click="handleContactUs"
-          />
-          <van-cell
-            :title="$t('me.deleteAccount')"
-            title-class="danger-text"
-            is-link
-            @click="handleDeleteAccount"
-          />
-        </van-cell-group>
-      </van-collapse-item>
-    </van-collapse>
-
-    <!-- Logout -->
-    <div class="logout-section">
-      <van-button
-        type="danger"
-        block
-        round
-        @click="handleLogout"
-      >
-        {{ $t('me.logout') }}
-      </van-button>
-    </div>
 
     <!-- Feedback dialog -->
     <van-dialog
@@ -619,60 +713,199 @@ const handleImportOpml = async (event) => {
   min-height: 100vh;
   min-height: 100dvh;
   background:
-    radial-gradient(circle at top, rgba(199, 91, 57, 0.1), transparent 30%),
+    radial-gradient(circle at top right, rgba(199, 91, 57, 0.11), transparent 28%),
     linear-gradient(180deg, var(--readaria-paper) 0%, var(--readaria-stone) 100%);
-  padding-top: 12px;
   padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
 }
 
-.user-card {
-  display: flex;
-  align-items: center;
-  background: var(--readaria-surface);
-  padding: 20px 16px;
-  margin: 12px;
+.me-shell {
+  padding: 14px 12px 24px;
+  display: grid;
+  gap: 14px;
+}
+
+/* 1. Profile Hero + Stats Strip */
+.profile-hero {
   border-radius: 24px;
   border: 1px solid var(--readaria-border);
+  background: linear-gradient(155deg, var(--readaria-accent-soft) 0%, var(--readaria-surface) 58%);
   box-shadow: var(--readaria-card-shadow);
+  padding: 18px;
+  display: grid;
+  gap: 16px;
+}
+
+.profile-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 
 .avatar {
-  width: 60px;
-  height: 60px;
+  width: 58px;
+  height: 58px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--readaria-accent) 0%, #9a674f 100%);
-  color: var(--readaria-paper);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  color: #fff8f0;
+  display: grid;
+  place-items: center;
+  font-family: var(--readaria-serif);
   font-size: 24px;
-  font-weight: 600;
-  margin-right: 16px;
+  font-weight: 700;
   flex-shrink: 0;
+  box-shadow: 0 8px 18px rgba(199, 91, 57, 0.24);
 }
 
 .user-info {
   flex: 1;
+  min-width: 0;
+}
+
+.username-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .username {
-  font-size: 18px;
-  font-weight: 600;
+  margin: 0;
+  font-family: var(--readaria-serif);
+  font-size: 20px;
+  font-weight: 700;
   color: var(--readaria-ink);
-  margin-bottom: 4px;
+  line-height: 1.25;
+}
+
+.cefr-pill {
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-elevated);
+  color: var(--readaria-accent);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .email {
-  font-size: 14px;
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--readaria-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--readaria-border);
+}
+
+.stat-item {
+  border: none;
+  background: var(--readaria-elevated);
+  border-radius: 14px;
+  padding: 10px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.stat-item:active {
+  transform: scale(0.96);
+}
+
+.stat-item strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--readaria-ink);
+  line-height: 1.2;
+}
+
+.stat-item strong small {
+  font-size: 11px;
+  font-weight: 600;
+  margin-left: 1px;
+}
+
+.stat-item span {
+  font-size: 11px;
   color: var(--readaria-muted);
 }
 
-/* PWA install entry card */
+/* 2. Quick Entry Grid */
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.quick-tile {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 13px 12px;
+  border-radius: 20px;
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-surface);
+  box-shadow: var(--readaria-card-shadow);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.quick-tile:active {
+  transform: scale(0.97);
+  border-color: var(--readaria-accent);
+}
+
+.quick-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--readaria-accent-soft);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.quick-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quick-copy strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--readaria-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quick-copy small {
+  font-size: 11px;
+  color: var(--readaria-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 3. PWA install entry card */
 .install-card {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin: 12px;
   padding: 14px 16px;
   border-radius: 22px;
   background: linear-gradient(135deg, #1b293a 0%, #1e3a5f 100%);
@@ -684,12 +917,6 @@ const handleImportOpml = async (event) => {
 
 .install-card:active {
   transform: scale(0.985);
-  box-shadow: 0 8px 18px rgba(23, 33, 48, 0.22);
-}
-
-.install-card:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.85);
-  outline-offset: 2px;
 }
 
 .install-card-icon {
@@ -698,8 +925,7 @@ const handleImportOpml = async (event) => {
   border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .install-card-icon img {
@@ -723,40 +949,70 @@ const handleImportOpml = async (event) => {
 
 .install-card-subtitle {
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.75);
+  color: rgba(255, 255, 255, 0.78);
   line-height: 1.4;
 }
 
 .install-card-arrow {
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.72);
   font-size: 16px;
   flex-shrink: 0;
 }
 
-/* Settings collapse */
+/* 4. Grouped Settings Cards */
+.me-group {
+  display: grid;
+  gap: 8px;
+}
+
+.group-kicker {
+  margin: 0;
+  padding-left: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--readaria-muted);
+}
+
+.group-card {
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-surface);
+  box-shadow: var(--readaria-card-shadow);
+}
+
 .settings-collapse {
-  margin: 0 12px;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-surface);
+  box-shadow: var(--readaria-card-shadow);
+}
+
+.settings-collapse::after {
+  display: none;
 }
 
 .settings-collapse :deep(.van-collapse-item__title) {
-  padding: 12px 16px;
+  padding: 14px 16px;
+  background: var(--readaria-surface);
+  color: var(--readaria-ink);
 }
 
 .settings-collapse :deep(.van-collapse-item__content) {
   padding: 0;
+  background: var(--readaria-surface);
 }
 
-.settings-collapse :deep(.van-cell-group--inset) {
-  margin: 0;
+:deep(.van-cell) {
+  background: var(--readaria-surface);
+  color: var(--readaria-ink);
 }
 
-.danger-text {
-  color: #b42318 !important;
-}
-
-.logout-section {
-  padding: 20px 16px;
-  margin-top: 12px;
+:deep(.van-cell::after) {
+  border-bottom-color: var(--readaria-border);
 }
 
 :deep(.lang-active) {
@@ -764,25 +1020,8 @@ const handleImportOpml = async (event) => {
   font-weight: 600;
 }
 
-:deep(.van-cell-group--inset) {
-  margin: 12px;
-  overflow: hidden;
-  border-radius: 22px;
-  border: 1px solid var(--readaria-border);
-  box-shadow: 0 14px 30px rgba(64, 45, 31, 0.08);
-}
-
-:deep(.van-cell-group__title) {
-  padding-left: 18px;
-  color: var(--readaria-muted);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-:deep(.van-cell) {
-  background: var(--readaria-surface);
-  color: var(--readaria-ink);
+.danger-text {
+  color: #e0483a !important;
 }
 
 .theme-segmented {
@@ -801,25 +1040,40 @@ const handleImportOpml = async (event) => {
   padding: 4px 9px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--readaria-muted);
   background: transparent;
-  transition: background 0.15s ease, color 0.15s ease;
+  color: var(--readaria-muted);
+  cursor: pointer;
   white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .theme-seg-btn.active {
-  background: var(--readaria-elevated);
-  color: var(--readaria-accent);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+  background: var(--readaria-surface);
+  color: var(--readaria-ink);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
 }
 
-:deep(.van-cell__label),
-:deep(.van-cell__value) {
-  color: var(--readaria-muted);
+.logout-section {
+  padding: 6px 0 8px;
 }
 
-:deep(.van-switch--on) {
-  background: var(--readaria-accent) !important;
+.logout-btn {
+  min-height: 44px;
+  font-weight: 600;
+  background: var(--readaria-surface) !important;
 }
 
+@media (min-width: 640px) {
+  .quick-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  .me-shell {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 22px 24px 36px;
+  }
+}
 </style>

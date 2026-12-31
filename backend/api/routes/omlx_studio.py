@@ -138,9 +138,12 @@ def create_omlx_studio_router(
     async def get_morning_briefing(
         issue_date: Optional[str] = None,
         lang: str = "en",
+        source: str = "curated",
         current_user: dict = Depends(get_current_user),
     ):
-        cached = studio.get_cached_morning_briefing(issue_date, lang=lang)
+        cached = studio.get_cached_morning_briefing(
+            issue_date, lang=lang, source=source, user_id=str(current_user["id"])
+        )
         if cached:
             return {"ready": True, "briefing": cached}
         return {"ready": False, "briefing": None}
@@ -149,6 +152,7 @@ def create_omlx_studio_router(
     async def generate_morning_briefing(
         issue_date: Optional[str] = None,
         lang: str = "en",
+        source: str = "curated",
         current_user: dict = Depends(get_current_user),
     ):
         try:
@@ -156,6 +160,8 @@ def create_omlx_studio_router(
                 db_manager=db_manager,
                 issue_date=issue_date,
                 lang=lang,
+                source=source,
+                user_id=str(current_user["id"]),
             )
             return {"ready": True, "briefing": briefing}
         except Exception as exc:
