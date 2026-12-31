@@ -9,11 +9,10 @@
     @click="goToPlayer"
   >
     <div class="player-content">
-      <!-- 播放/暂停按钮 或 加载图标（左侧固定，扩大点击热区） -->
+      <!-- 播放/暂停按钮 或 加载图标 -->
       <button
         type="button"
         class="play-toggle-btn"
-        :style="{ background: themeColor }"
         :aria-label="isPaused ? 'Play' : 'Pause'"
         @click.stop="togglePlay"
       >
@@ -21,41 +20,54 @@
           v-if="isLoading"
           type="spinner"
           size="16"
-          color="#fbf7f0"
+          color="#fffaf3"
         />
-        <svg v-else-if="isPaused" viewBox="0 0 24 24" width="16" height="16" fill="#fbf7f0" style="margin-left: 2px;">
+        <svg v-else-if="isPaused" viewBox="0 0 24 24" width="16" height="16" fill="#fffaf3" style="margin-left: 2px;">
           <path d="M8 5.14v14l11-7-11-7z" />
         </svg>
-        <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="#fbf7f0">
+        <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="#fffaf3">
           <rect x="6" y="5" width="4.5" height="14" rx="1.2" />
           <rect x="13.5" y="5" width="4.5" height="14" rx="1.2" />
         </svg>
       </button>
 
-      <!-- 标题（占满中间空间，不再被进度条挤压） -->
-      <div class="player-title">
-        {{ displayTitle }}
+      <!-- 标题 + 实时进度副标题 -->
+      <div class="player-meta">
+        <div class="player-title-row">
+          <span v-if="!isPaused && !isLoading" class="eq-bars" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </span>
+          <span class="player-title">{{ displayTitle }}</span>
+        </div>
+        <div class="player-sub">{{ subtitleText }}</div>
       </div>
     </div>
 
-    <!-- 关闭按钮（扩大触摸热区） -->
+    <!-- 快捷回退（不用进全屏就能重听漏掉的一句） -->
+    <button
+      type="button"
+      class="mini-action-btn"
+      :aria-label="itemType === 'dialogue' ? '-5s' : '-15s'"
+      @click.stop="quickRewind"
+    >
+      {{ itemType === 'dialogue' ? '-5s' : '-15s' }}
+    </button>
+
+    <!-- 关闭按钮 -->
     <button
       type="button"
       class="close-btn"
       aria-label="Close player"
       @click.stop="stopPlayer"
     >
-      <van-icon name="cross" size="16" />
+      <van-icon name="cross" size="15" />
     </button>
 
-    <!-- 贴底细进度条：不占用横向空间 -->
+    <!-- 贴底细进度条 -->
     <div class="bottom-progress-track">
       <div
         class="bottom-progress-fill"
-        :style="{
-          width: `${isLoading ? 0 : Math.min(100, Math.max(0, progressValue))}%`,
-          background: themeColor
-        }"
+        :style="{ width: `${isLoading ? 0 : Math.min(100, Math.max(0, progressValue))}%` }"
       ></div>
     </div>
   </div>
@@ -76,7 +88,6 @@ const playerStore = usePlayerStore()
 const podcastPlayer = usePodcastPlayerStore()
 const dialoguePlayer = useDialoguePlayerStore()
 
-// 当前播放的类型（互斥保证同时只有一侧活跃，这里做防御性判断）
 const itemType = computed(() => {
   if (dialoguePlayer.isActive) return 'dialogue'
   const podcastActive = podcastPlayer.isPlaying || podcastPlayer.isPaused || podcastPlayer.isLoading
@@ -85,13 +96,11 @@ const itemType = computed(() => {
     playerStore.isPaused ||
     playerStore.isLoadingAudio ||
     playerStore.isActivatingFallback
-  // 如果双方都活跃（不应发生，但防御），以播客优先
   if (podcastActive) return 'podcast'
   if (articleActive) return 'article'
   return 'article'
 })
 
-// 是否显示
 const isVisible = computed(() => {
   if (dialoguePlayer.isActive) {
     return !dialoguePlayer.isSheetOpen
@@ -103,46 +112,40 @@ const isVisible = computed(() => {
     playerStore.isActivatingFallback
   const podcastActive = podcastPlayer.isPlaying || podcastPlayer.isPaused || podcastPlayer.isLoading
 
-  // 在全屏播放器页隐藏
   if (route.path === '/player') return false
-
-  // 文章详情页已经有内嵌 mini player，避免双层播放器条重叠
   if (route.name === 'article-detail') return false
 
   return articleActive || podcastActive
 })
 
-// 是否加载中
 const isLoading = computed(() => {
   if (itemType.value === 'dialogue') return dialoguePlayer.isLoading
   if (itemType.value === 'podcast') return podcastPlayer.isLoading
   return playerStore.isLoadingAudio || playerStore.isActivatingFallback
 })
 
-// 是否暂停
 const isPaused = computed(() => {
   if (itemType.value === 'dialogue') return !dialoguePlayer.isPlaying
   if (itemType.value === 'podcast') return podcastPlayer.isPaused
   return playerStore.isPaused
 })
 
-// 进度
 const progressValue = computed(() => {
   if (itemType.value === 'dialogue') return dialoguePlayer.progress
   if (itemType.value === 'podcast') return podcastPlayer.progress
   return playerStore.progress
 })
 
-// 主题色
-const themeColor = computed(() => {
-  if (itemType.value === 'dialogue') return '#c75b39'
-  return itemType.value === 'podcast' ? '#9a674f' : '#c75b39'
-})
+const formatClock = (sec) => {
+  const s = Math.max(0, Math.floor(Number(sec) || 0))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return `${m}:${String(r).padStart(2, '0')}`
+}
 
-// 显示标题
 const displayTitle = computed(() => {
   if (itemType.value === 'dialogue') {
-    return `🎙️ ${dialoguePlayer.activeDialogue?.podcast_title || '双人播客'}`
+    return dialoguePlayer.activeDialogue?.podcast_title || '双人播客'
   }
   if (itemType.value === 'podcast') {
     if (podcastPlayer.isLoading) return t('common.loading')
@@ -153,13 +156,25 @@ const displayTitle = computed(() => {
   return playerStore.currentArticle?.title || t('tts.playing')
 })
 
-// 跳转到对应播放器页
+const subtitleText = computed(() => {
+  if (isLoading.value) return '正在准备音频...'
+  if (itemType.value === 'dialogue') {
+    const cur = formatClock(dialoguePlayer.currentTime)
+    const dur = dialoguePlayer.duration > 0 ? ` / ${formatClock(dialoguePlayer.duration)}` : ''
+    return `🎙️ 双人播客 · ${cur}${dur} · ${dialoguePlayer.playbackRate}x`
+  }
+  if (itemType.value === 'podcast') {
+    return `🎧 播客 · ${formatClock(podcastPlayer.currentTime)} / ${formatClock(podcastPlayer.duration)}`
+  }
+  const cur = formatClock(playerStore.currentTime)
+  const dur = playerStore.totalTime > 0 ? ` / ${formatClock(playerStore.totalTime)}` : ''
+  return `${cur}${dur} · ${playerStore.playbackRate || 1}x`
+})
+
 const goToPlayer = () => {
   if (itemType.value === 'dialogue') {
+    // 全局已挂载 DialoguePodcastSheet，原地展开，不再打断当前页面
     dialoguePlayer.isSheetOpen = true
-    if (route.name !== 'curated-daily') {
-      router.push({ name: 'curated-daily' })
-    }
     return
   }
   if (itemType.value === 'podcast') {
@@ -176,7 +191,6 @@ const goToPlayer = () => {
   }
 }
 
-// 播放/暂停切换
 const togglePlay = () => {
   if (itemType.value === 'dialogue') {
     dialoguePlayer.togglePlayPause()
@@ -187,7 +201,18 @@ const togglePlay = () => {
   }
 }
 
-// 停止
+const quickRewind = () => {
+  if (itemType.value === 'dialogue') {
+    dialoguePlayer.seekRelative(-5)
+  } else if (itemType.value === 'podcast') {
+    if (typeof podcastPlayer.seek === 'function') {
+      podcastPlayer.seek(Math.max(0, (podcastPlayer.currentTime || 0) - 15))
+    }
+  } else if (typeof playerStore.seek === 'function') {
+    playerStore.seek(Math.max(0, (playerStore.currentTime || 0) - 15))
+  }
+}
+
 const stopPlayer = () => {
   if (itemType.value === 'dialogue') {
     dialoguePlayer.stop()
@@ -205,19 +230,21 @@ const stopPlayer = () => {
   bottom: calc(60px + env(safe-area-inset-bottom, 0px));
   left: 12px;
   right: 12px;
-  height: 58px;
+  height: 62px;
   background: var(--readaria-glass);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   border: 1px solid var(--readaria-border);
-  border-radius: 18px;
+  border-radius: var(--radius-lg, 22px);
   box-shadow: var(--readaria-card-shadow);
   z-index: 1000;
   display: flex;
   align-items: center;
+  gap: 6px;
   padding: 0 8px 0 10px;
   cursor: pointer;
   overflow: hidden;
+  isolation: isolate;
   transition: transform 0.15s ease, box-shadow 0.2s ease;
 }
 
@@ -229,10 +256,6 @@ const stopPlayer = () => {
   bottom: calc(12px + env(safe-area-inset-bottom, 0px));
 }
 
-.unified-floating-player.podcast-theme {
-  box-shadow: 0 12px 28px rgba(154, 103, 79, 0.18);
-}
-
 .player-content {
   flex: 1;
   min-width: 0;
@@ -242,14 +265,17 @@ const stopPlayer = () => {
 }
 
 .play-toggle-btn {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   border: none;
+  background: var(--readaria-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(199, 91, 57, 0.28);
   transition: transform 0.12s ease;
 }
 
@@ -257,20 +283,86 @@ const stopPlayer = () => {
   transform: scale(0.92);
 }
 
+.player-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.player-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
+.eq-bars span {
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--readaria-accent);
+  animation: mini-eq 0.9s ease-in-out infinite;
+}
+
+.eq-bars span:nth-child(1) { height: 5px; animation-delay: 0s; }
+.eq-bars span:nth-child(2) { height: 10px; animation-delay: 0.18s; }
+.eq-bars span:nth-child(3) { height: 7px; animation-delay: 0.36s; }
+
+@keyframes mini-eq {
+  0%, 100% { transform: scaleY(0.45); }
+  50% { transform: scaleY(1); }
+}
+
 .player-title {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--readaria-ink);
 }
 
+.player-sub {
+  font-size: 11px;
+  color: var(--readaria-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mini-action-btn {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill, 999px);
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-elevated);
+  color: var(--readaria-ink);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.mini-action-btn:active {
+  transform: scale(0.94);
+}
+
 .close-btn {
-  width: 38px;
-  height: 38px;
+  width: 34px;
+  height: 34px;
   border: none;
   border-radius: 50%;
   background: transparent;
@@ -279,11 +371,12 @@ const stopPlayer = () => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
 .close-btn:active {
-  background: rgba(23, 33, 48, 0.08);
+  background: var(--readaria-accent-soft);
   color: var(--readaria-ink);
 }
 
@@ -293,11 +386,12 @@ const stopPlayer = () => {
   right: 0;
   bottom: 0;
   height: 3px;
-  background: rgba(23, 33, 48, 0.08);
+  background: var(--readaria-border);
 }
 
 .bottom-progress-fill {
   height: 100%;
+  background: var(--readaria-accent);
   transition: width 0.25s linear;
 }
 
@@ -319,7 +413,7 @@ const stopPlayer = () => {
     left: auto;
     right: 24px;
     bottom: 24px;
-    width: 380px;
+    width: 420px;
     max-width: calc(100vw - 48px);
   }
 }

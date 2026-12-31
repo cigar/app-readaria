@@ -32,25 +32,18 @@
       </button>
     </header>
 
-    <!-- 主体内容区：支持「封面声波 / 同步字幕」一键切换 -->
+    <!-- 主体内容区：支持「封面声波 / 同步字幕」一键切换（统一 AppSegmented） -->
     <main class="player-body">
-      <div class="view-mode-switch">
-        <button
-          type="button"
-          class="view-pill"
-          :class="{ active: !showTranscriptView }"
-          @click="showTranscriptView = false"
-        >
-          封面
-        </button>
-        <button
-          type="button"
-          class="view-pill"
-          :class="{ active: showTranscriptView }"
-          @click="showTranscriptView = true"
-        >
-          同步字幕 ({{ transcriptSentences.length }})
-        </button>
+      <div class="view-mode-wrap">
+        <AppSegmented
+          :model-value="showTranscriptView ? 'transcript' : 'cover'"
+          :options="[
+            { value: 'cover', label: '封面' },
+            { value: 'transcript', label: `同步字幕 (${transcriptSentences.length})` }
+          ]"
+          aria-label="播放视图切换"
+          @change="(v) => (showTranscriptView = v === 'transcript')"
+        />
       </div>
 
       <!-- 同步字幕视图（类 Apple Music 歌词页：实时高亮 + 点击跳播） -->
@@ -72,7 +65,7 @@
       <!-- 封面 / 声波 / 加载态 -->
       <div v-else class="cover-section" @click="showTranscriptView = true">
         <div v-if="playerStore.isLoadingAudio" class="cover-card loading-cover">
-          <van-loading type="spinner" size="40" color="#c75b39" />
+          <van-loading type="spinner" size="40" color="var(--readaria-accent)" />
           <p class="loading-text">{{ $t('tts.generating') }}</p>
         </div>
         <template v-else>
@@ -94,13 +87,18 @@
         </template>
       </div>
 
-      <!-- 标题与来源 -->
+      <!-- 标题与来源 + 快捷发音人切换 -->
       <div class="article-info">
         <h1 class="title">{{ currentArticle?.title || $t('tts.noTitle') }}</h1>
-        <p class="source">{{ getSourceName(currentArticle?.source) }}</p>
+        <div class="source-row">
+          <p v-if="getSourceName(currentArticle?.source)" class="source">{{ getSourceName(currentArticle?.source) }}</p>
+          <button type="button" class="voice-chip-btn" @click="showVoiceSheet = true">
+            🎙️ {{ activeVoiceLabel }} ▾
+          </button>
+        </div>
       </div>
 
-      <!-- 进度条（扩大移动端触摸热区 + 等宽数字防抖动） -->
+      <!-- 进度条（扩大移动端触摸热区 + 等宽数字防抖动 + 深浅主题自适应轨道） -->
       <div class="progress-section">
         <div class="slider-touch-wrap">
           <van-slider
@@ -110,8 +108,8 @@
             :max="100"
             bar-height="4px"
             button-size="18px"
-            active-color="#c75b39"
-            inactive-color="rgba(23, 33, 48, 0.12)"
+            active-color="var(--readaria-accent)"
+            inactive-color="var(--readaria-border)"
           />
         </div>
         <div class="time-info">
@@ -239,6 +237,34 @@
       </button>
     </footer>
 
+    <!-- 发音人快捷切换抽屉 -->
+    <van-popup
+      v-model:show="showVoiceSheet"
+      position="bottom"
+      round
+      safe-area-inset-bottom
+    >
+      <div class="sheet-wrap">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h3>选择朗读发音人</h3>
+          <van-icon name="cross" size="18" @click="showVoiceSheet = false" />
+        </div>
+        <div class="voice-grid">
+          <button
+            v-for="v in voiceOptions"
+            :key="v.id"
+            type="button"
+            class="speed-pill"
+            :class="{ active: (playerStore.selectedVoiceId || 'jack') === v.id }"
+            @click="selectVoice(v.id)"
+          >
+            {{ v.name }}
+          </button>
+        </div>
+      </div>
+    </van-popup>
+
     <!-- 倍速选择底部抽屉 -->
     <van-popup
       v-model:show="showSpeedSheet"
@@ -319,6 +345,7 @@ import { useFeedStore } from '@/stores/feedStore'
 import { resolveSourceName } from '@/utils/sourceName'
 import { useSleepTimer } from '@/composables/useSleepTimer'
 import { activateAudioSource, updateMediaSession, updateMediaSessionPosition } from '@/composables/useAudioCoordinator'
+import { AppSegmented } from '@/components/ui'
 
 const router = useRouter()
 const articleStore = useArticleStore()
@@ -328,9 +355,27 @@ const { t } = useI18n()
 const { sleepLabel, cycleSleepTimer } = useSleepTimer(playerStore)
 
 const speedOptions = [0.75, 0.85, 1.0, 1.25, 1.5, 2.0]
+const voiceOptions = [
+  { id: 'jack', name: 'Jack' },
+  { id: 'rose', name: 'Rose' },
+  { id: 'oliver', name: 'Oliver' },
+  { id: 'emma', name: 'Emma' }
+]
 const showPlaylist = ref(false)
 const showSpeedSheet = ref(false)
+const showVoiceSheet = ref(false)
 const showTranscriptView = ref(false)
+
+const activeVoiceLabel = computed(() => {
+  const id = playerStore.selectedVoiceId || 'jack'
+  return voiceOptions.find((v) => v.id === id)?.name || id
+})
+
+function selectVoice(voiceId) {
+  playerStore.setSelectedVoice?.(voiceId)
+  showVoiceSheet.value = false
+  showToast(`已切换发音人：${voiceOptions.find((v) => v.id === voiceId)?.name || voiceId}`)
+}
 
 // 确保订阅列表已加载，用于 source 名称映射
 onMounted(async () => {
@@ -567,7 +612,7 @@ const onSeek = (value) => {
 }
 
 .topbar-btn:active:not(:disabled) {
-  background: rgba(27, 41, 58, 0.08);
+  background: var(--readaria-accent-soft);
   transform: scale(0.94);
 }
 
@@ -638,8 +683,8 @@ const onSeek = (value) => {
 }
 
 .placeholder-cover {
-  background: radial-gradient(circle at center, rgba(27, 41, 58, 0.1), rgba(27, 41, 58, 0.02));
-  border: 1px solid rgba(27, 41, 58, 0.06);
+  background: radial-gradient(circle at center, var(--readaria-accent-soft), var(--readaria-surface));
+  border: 1px solid var(--readaria-border);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -657,8 +702,8 @@ const onSeek = (value) => {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  border: 11px solid rgba(27, 41, 58, 0.9);
-  box-shadow: 0 0 0 14px rgba(199, 91, 57, 0.1);
+  border: 10px solid var(--readaria-border);
+  box-shadow: 0 0 0 14px var(--readaria-accent-soft);
 }
 
 .wave-bars {
@@ -671,7 +716,7 @@ const onSeek = (value) => {
 .wave-bars span {
   width: 7px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #c75b39, rgba(199, 91, 57, 0.28));
+  background: linear-gradient(180deg, var(--readaria-accent), var(--readaria-accent-soft));
   animation: pulseBar 1.8s ease-in-out infinite;
   animation-play-state: paused;
 }
@@ -853,7 +898,7 @@ const onSeek = (value) => {
 }
 
 .dock-item:active:not(:disabled) {
-  background: rgba(27, 41, 58, 0.07);
+  background: var(--readaria-accent-soft);
 }
 
 .dock-item:disabled {
@@ -908,7 +953,7 @@ const onSeek = (value) => {
   width: 36px;
   height: 4px;
   border-radius: 999px;
-  background: rgba(23, 33, 48, 0.16);
+  background: var(--readaria-border);
   margin: 0 auto 12px;
 }
 
@@ -930,8 +975,14 @@ const onSeek = (value) => {
 
 .speed-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
+}
+
+.voice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
 }
 
 .speed-pill {
@@ -1021,32 +1072,30 @@ const onSeek = (value) => {
   50% { opacity: 1; transform: scaleY(1.08); }
 }
 
-.view-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px;
-  border-radius: 999px;
-  background: var(--readaria-stone);
+.view-mode-wrap {
+  width: min(260px, 100%);
   margin: 0 auto 12px;
 }
 
-.view-pill {
-  height: 30px;
-  padding: 0 14px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--readaria-muted);
-  font-size: 12px;
-  font-weight: 600;
-  transition: background 0.18s ease, color 0.18s ease;
+.source-row {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.view-pill.active {
-  background: var(--readaria-surface);
+.voice-chip-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill, 999px);
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-elevated);
   color: var(--readaria-ink);
-  box-shadow: 0 2px 8px rgba(23, 33, 48, 0.08);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .transcript-panel {

@@ -115,50 +115,73 @@
     </div>
     </transition>
 
-    <!-- 播放中：功能完整的迷你播放器 -->
+    <!-- 播放中：与全局 UnifiedFloatingPlayer 视觉完全统一的迷你播放器 -->
     <div v-if="playerStore.currentArticle" class="mini-player-bar" @click="goToPlayer">
-      <div class="mini-player-content">
-        <!-- 标题（点击跳转播放器页面） -->
-        <div class="mini-player-title" @click="goToPlayer">
-          <span v-if="playerStore.isLoadingAudio">{{ $t('tts.generating') }}</span>
-          <span v-else-if="playerStore.isActivatingFallback">{{ $t('tts.fallbackMode') }}</span>
-          <span v-else>{{ playerStore.currentArticle.title || $t('player.nowPlaying') }}</span>
-        </div>
-
-        <!-- 加载中 / 播放暂停按钮 -->
+      <button
+        type="button"
+        class="mini-play-btn"
+        :aria-label="playerStore.isPaused ? 'Play' : 'Pause'"
+        @click.stop="togglePlayPause"
+      >
         <van-loading
           v-if="playerStore.isLoadingAudio || playerStore.isActivatingFallback"
           type="spinner"
-          size="22"
-          color="#c75b39"
-          @click.stop
+          size="16"
+          color="#fffaf3"
         />
-        <van-icon
-          v-else
-          :name="playerStore.isPaused ? 'play-circle' : 'pause-circle'"
-          size="28"
-          color="#c75b39"
-          @click.stop="togglePlayPause"
-        />
+        <svg v-else-if="playerStore.isPaused" viewBox="0 0 24 24" width="16" height="16" fill="#fffaf3" style="margin-left: 2px;">
+          <path d="M8 5.14v14l11-7-11-7z" />
+        </svg>
+        <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="#fffaf3">
+          <rect x="6" y="5" width="4.5" height="14" rx="1.2" />
+          <rect x="13.5" y="5" width="4.5" height="14" rx="1.2" />
+        </svg>
+      </button>
 
-        <!-- 进度条 -->
-        <van-progress
-          :percentage="playerStore.progress"
-          :show-pivot="false"
-          stroke-width="2"
-          color="#c75b39"
-          class="mini-player-progress"
-        />
+      <div class="mini-player-meta">
+        <div class="mini-title-row">
+          <span v-if="!playerStore.isPaused && !playerStore.isLoadingAudio" class="mini-eq-bars" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </span>
+          <span class="mini-player-title">
+            <template v-if="playerStore.isLoadingAudio">{{ $t('tts.generating') }}</template>
+            <template v-else-if="playerStore.isActivatingFallback">{{ $t('tts.fallbackMode') }}</template>
+            <template v-else>{{ playerStore.currentArticle.title || $t('player.nowPlaying') }}</template>
+          </span>
+        </div>
+        <div class="mini-player-sub">
+          {{ Math.floor((playerStore.currentTime || 0) / 60) }}:{{ String(Math.floor((playerStore.currentTime || 0) % 60)).padStart(2, '0') }}
+          <template v-if="playerStore.totalTime > 0">
+            / {{ Math.floor(playerStore.totalTime / 60) }}:{{ String(Math.floor(playerStore.totalTime % 60)).padStart(2, '0') }}
+          </template>
+          · {{ playerStore.playbackRate || 1 }}x
+        </div>
       </div>
 
-      <!-- 关闭按钮 -->
-      <van-icon
-        name="close"
-        size="16"
-        color="#9a674f"
+      <button
+        type="button"
+        class="mini-rewind-btn"
+        aria-label="-15s"
+        @click.stop="playerStore.seek && playerStore.seek(Math.max(0, (playerStore.currentTime || 0) - 15))"
+      >
+        -15s
+      </button>
+
+      <button
+        type="button"
         class="mini-player-close"
+        aria-label="Close player"
         @click.stop="stopPlayer"
-      />
+      >
+        <van-icon name="cross" size="15" />
+      </button>
+
+      <div class="mini-progress-track">
+        <div
+          class="mini-progress-fill"
+          :style="{ width: `${Math.min(100, Math.max(0, playerStore.progress || 0))}%` }"
+        ></div>
+      </div>
     </div>
 
     <!-- 底部操作栏 -->
@@ -1150,51 +1173,154 @@ export default {
   position: fixed;
   left: 12px;
   right: 12px;
-  bottom: max(14px, env(safe-area-inset-bottom));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  height: 62px;
   z-index: 1001;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: 18px;
-  background: rgba(23, 33, 48, 0.94);
-  color: var(--readaria-paper);
-  box-shadow: 0 18px 34px rgba(23, 33, 48, 0.2);
+  gap: 8px;
+  padding: 0 8px 0 10px;
+  border-radius: var(--radius-lg, 22px);
+  background: var(--readaria-glass);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--readaria-border);
+  box-shadow: var(--readaria-card-shadow);
+  cursor: pointer;
+  overflow: hidden;
+  isolation: isolate;
 }
 
-.mini-player-content {
+.mini-play-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: none;
+  background: var(--readaria-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(199, 91, 57, 0.28);
+}
+
+.mini-player-meta {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mini-title-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  overflow: hidden;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mini-eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
+.mini-eq-bars span {
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--readaria-accent);
+  animation: article-mini-eq 0.9s ease-in-out infinite;
+}
+
+.mini-eq-bars span:nth-child(1) { height: 5px; animation-delay: 0s; }
+.mini-eq-bars span:nth-child(2) { height: 10px; animation-delay: 0.18s; }
+.mini-eq-bars span:nth-child(3) { height: 7px; animation-delay: 0.36s; }
+
+@keyframes article-mini-eq {
+  0%, 100% { transform: scaleY(0.45); }
+  50% { transform: scaleY(1); }
 }
 
 .mini-player-title {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: rgba(248, 242, 232, 0.9);
-  cursor: pointer;
+  color: var(--readaria-ink);
 }
 
-.mini-player-progress {
-  width: 50px;
+.mini-player-sub {
+  font-size: 11px;
+  color: var(--readaria-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-rewind-btn {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill, 999px);
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-elevated);
+  color: var(--readaria-ink);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+  cursor: pointer;
 }
 
 .mini-player-close {
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--readaria-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   cursor: pointer;
-  color: rgba(248, 242, 232, 0.6);
 }
 
-.mini-player-close:hover {
-  color: rgba(248, 242, 232, 0.9);
+.mini-progress-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--readaria-border);
+}
+
+.mini-progress-fill {
+  height: 100%;
+  background: var(--readaria-accent);
+  transition: width 0.25s linear;
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .mini-player-bar {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(560px, calc(100vw - 32px));
+  }
+}
+
+@media (min-width: 1024px) {
+  .mini-player-bar {
+    left: auto;
+    right: 24px;
+    bottom: 24px;
+    width: 420px;
+    max-width: calc(100vw - 48px);
+  }
 }
 
 .action-bar {
