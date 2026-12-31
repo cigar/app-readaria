@@ -8,6 +8,12 @@ import {
   updateMediaSession,
   updateMediaSessionPosition
 } from '@/composables/useAudioCoordinator'
+import {
+  cacheAudioUrl,
+  getCachedAudioObjectUrl,
+  isAudioCached,
+  removeCachedAudio
+} from '@/utils/offlineAudioCache'
 
 export const useDialoguePlayerStore = defineStore('dialoguePlayer', () => {
   const activeDialogue = ref(null)
@@ -16,12 +22,16 @@ export const useDialoguePlayerStore = defineStore('dialoguePlayer', () => {
   const isPaused = ref(false)
   const isLoading = ref(false)
   const isPreparingScript = ref(false)
-  const playbackRate = ref(1.0)
+  const savedRate = parseFloat(localStorage.getItem('readaria_dialogue_rate') || '1')
+  const playbackRate = ref(Number.isFinite(savedRate) && savedRate >= 0.7 && savedRate <= 2.0 ? savedRate : 1.0)
   const currentTime = ref(0)
   const duration = ref(0)
   const isSheetOpen = ref(false)
+  const isCachingOffline = ref(false)
+  const offlineCachedFlag = ref(false)
 
   let audioEl = null
+  let offlineBlobUrl = null
   const turnAudioCache = new Map()
 
   function primeAudioGesture() {
@@ -161,8 +171,21 @@ export const useDialoguePlayerStore = defineStore('dialoguePlayer', () => {
     duration.value = 0
 
     const el = ensureAudioEl()
+    if (offlineBlobUrl) {
+      URL.revokeObjectURL(offlineBlobUrl)
+      offlineBlobUrl = null
+    }
+    const cacheKey = dialogue?.cache_key || ''
+    offlineCachedFlag.value = cacheKey ? isAudioCached(cacheKey) : false
+
     if (dialogue?.audio_url) {
-      el.src = dialogue.audio_url
+      const localUrl = cacheKey ? await getCachedAudioObjectUrl(cacheKey) : null
+      if (localUrl) {
+        offlineBlobUrl = localUrl
+        el.src = localUrl
+      } else {
+        el.src = dialogue.audio_url
+      }
       el.playbackRate = playbackRate.value
       isLoading.value = true
       try {
@@ -227,8 +250,27 @@ export const useDialoguePlayerStore = defineStore('dialoguePlayer', () => {
     const speeds = [0.8, 1.0, 1.25, 1.5]
     const idx = speeds.indexOf(playbackRate.value)
     playbackRate.value = speeds[(idx + 1) % speeds.length]
+    try { localStorage.setItem('readaria_dialogue_rate', String(playbackRate.value)) } catch {}
     if (audioEl) audioEl.playbackRate = playbackRate.value
     return playbackRate.value
+  }
+
+  async function toggleOfflineCache() {
+    const dlg = activeDialogue.value
+    if (!dlg?.cache_key || !dlg?.audio_url || isCachingOffline.value) return false
+    if (offlineCachedFlag.value) {
+      await removeCachedAudio(dlg.cache_key)
+      offlineCachedFlag.value = false
+      return false
+    }
+    isCachingOffline.value = true
+    try {
+      await cacheAudioUrl(dlg.cache_key, dlg.audio_url, dlg.podcast_title || '')
+      offlineCachedFlag.value = true
+      return true
+    } finally {
+      isCachingOffline.value = false
+    }
   }
 
   function stop() {
@@ -257,6 +299,8 @@ export const useDialoguePlayerStore = defineStore('dialoguePlayer', () => {
     isActive,
     isTurnStreaming,
     playbackRate,
+    isCachingOffline,
+    offlineCachedFlag,
     currentTime,
     duration,
     progress,
@@ -271,6 +315,7 @@ export const useDialoguePlayerStore = defineStore('dialoguePlayer', () => {
     resume,
     togglePlayPause,
     cycleSpeed,
+    toggleOfflineCache,
     stop
   }
 })

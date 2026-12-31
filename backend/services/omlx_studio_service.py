@@ -273,16 +273,23 @@ class OMLXStudioService:
         script_file.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
         return result
 
-    def get_cached_morning_briefing(self, issue_date: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    def get_cached_morning_briefing(
+        self,
+        issue_date: Optional[str] = None,
+        lang: str = "en",
+    ) -> Optional[Dict[str, Any]]:
         import json
         from datetime import date
 
         day = issue_date or date.today().isoformat()
-        meta_file = self.dialogue_dir / f"morning_{day}.json"
-        audio_file = self.dialogue_dir / f"morning_{day}.mp3"
+        eff_lang = "zh" if str(lang or "").strip().lower().startswith("zh") else "en"
+        cache_key = f"morning_{day}_zh" if eff_lang == "zh" else f"morning_{day}"
+        meta_file = self.dialogue_dir / f"{cache_key}.json"
+        audio_file = self.dialogue_dir / f"{cache_key}.mp3"
         if meta_file.exists() and audio_file.exists() and audio_file.stat().st_size > 1000:
             data = json.loads(meta_file.read_text(encoding="utf-8"))
             data["cached"] = True
+            data.setdefault("lang", eff_lang)
             return data
         return None
 
@@ -292,14 +299,16 @@ class OMLXStudioService:
         db_manager: Any,
         issue_date: Optional[str] = None,
         reading_level: str = "B2",
+        lang: str = "en",
     ) -> Dict[str, Any]:
-        """Pick Top 1 headline from each of the 5 curated topics and synthesize a 5-min two-host Morning Briefing."""
+        """Pick Top 1 headline from each curated topic and synthesize a 5-min two-host Morning Briefing (EN or ZH)."""
         import json
         from datetime import date
         from backend.services.curated_news_service import CuratedNewsService
 
         day = issue_date or date.today().isoformat()
-        existing = self.get_cached_morning_briefing(day)
+        eff_lang = "zh" if str(lang or "").strip().lower().startswith("zh") else "en"
+        existing = self.get_cached_morning_briefing(day, lang=eff_lang)
         if existing:
             return existing
 
@@ -316,16 +325,28 @@ class OMLXStudioService:
             raise RuntimeError("今日精选文章尚未就绪，请先刷新今日精选")
 
         joined = "\n".join(headlines)
-        prompt = (
-            f"You are producing 'BlinkCast Global Morning Briefing ({day})' — a brisk, friendly 10-turn NotebookLM-style two-host English podcast for a {reading_level} CEFR Chinese learner.\n"
-            f"Today's Top 5 headlines across Tech, Finance, Sports, Lifestyle, Travel:\n{joined}\n\n"
-            "Write a natural 10-turn conversation between Jack and Rose:\n"
-            "- Turn 1: Warm morning intro previewing today's top stories.\n"
-            "- Turns 2-8: Cover the top headlines with smooth transitions, crisp insights, and natural spoken phrasing.\n"
-            "- Turns 9-10: Quick recap of 3 useful words/phrases from today's briefing + friendly sign-off.\n"
-            "Keep each turn 1-2 sentences (20-38 words).\n"
-            'Return ONLY valid JSON with keys: podcast_title (string), key_vocab (array of 3-5 objects {word, meaning_zh}), turns (array of {speaker: "jack"|"rose", text, translation_zh}).'
-        )
+        if eff_lang == "zh":
+            prompt = (
+                f"你正在制作《BlinkCast 今日双人早报 ({day})》—— 一档像 Google NotebookLM 一样自然好听的 10 轮中文双人播客早报。\n"
+                f"今日各领域头条（涵盖中文精选、科技、财经、体育、生活、旅行）：\n{joined}\n\n"
+                "请编写 Jack（男主播，提问犀利轻松）与 Rose（女主播，解读温暖有洞察）的 10 轮口语化对话：\n"
+                "- 第 1 轮：温暖早安开场，预告今天最值得关注的 3~4 条热点。\n"
+                "- 第 2~8 轮：自然串联各个头条，讲清背景与核心影响，专有名词可自然保留英文。\n"
+                "- 第 9~10 轮：一句话总结今日关键趋势并道别。\n"
+                "每轮 1~2 句（35~65 字），像真实电台对谈。\n"
+                '只返回合法 JSON，字段为：podcast_title (字符串), key_vocab (空数组 []), turns (数组，每项 {speaker: "jack"|"rose", text: 中文口播, translation_zh: ""})。'
+            )
+        else:
+            prompt = (
+                f"You are producing 'BlinkCast Global Morning Briefing ({day})' — a brisk, friendly 10-turn NotebookLM-style two-host English podcast for a {reading_level} CEFR Chinese learner.\n"
+                f"Today's Top headlines across Tech, Finance, Sports, Lifestyle, Travel:\n{joined}\n\n"
+                "Write a natural 10-turn conversation between Jack and Rose:\n"
+                "- Turn 1: Warm morning intro previewing today's top stories.\n"
+                "- Turns 2-8: Cover the top headlines with smooth transitions, crisp insights, and natural spoken phrasing.\n"
+                "- Turns 9-10: Quick recap of 3 useful words/phrases from today's briefing + friendly sign-off.\n"
+                "Keep each turn 1-2 sentences (20-38 words).\n"
+                'Return ONLY valid JSON with keys: podcast_title (string), key_vocab (array of 3-5 objects {word, meaning_zh}), turns (array of {speaker: "jack"|"rose", text, translation_zh}).'
+            )
         from backend.nlp.openai_client import call_llm_json
 
         parsed = call_llm_json(prompt, max_tokens=2200, temperature=0.45)
@@ -344,10 +365,10 @@ class OMLXStudioService:
 
         turn_bytes: List[bytes] = []
         for turn in turns:
-            turn_bytes.append(await self._synthesize_turn(turn["text"], turn["speaker"]))
+            turn_bytes.append(await self._synthesize_turn(turn["text"], turn["speaker"], lang=eff_lang))
 
         merged_mp3, durations_ms = self._concat_mp3_chunks_with_timings(turn_bytes, turns)
-        cache_key = f"morning_{day}"
+        cache_key = f"morning_{day}_zh" if eff_lang == "zh" else f"morning_{day}"
         audio_file = self.dialogue_dir / f"{cache_key}.mp3"
         meta_file = self.dialogue_dir / f"{cache_key}.json"
         audio_file.write_bytes(merged_mp3)
@@ -358,10 +379,12 @@ class OMLXStudioService:
             turn["end_ms"] = cursor_ms + dur_ms
             cursor_ms += dur_ms
 
+        default_title = f"今日中文双人早报 ({day})" if eff_lang == "zh" else f"今日全球外刊双人早报 ({day})"
         result = {
             "cache_key": cache_key,
             "issue_date": day,
-            "podcast_title": parsed.get("podcast_title") or f"今日全球外刊双人早报 ({day})",
+            "lang": eff_lang,
+            "podcast_title": parsed.get("podcast_title") or default_title,
             "reading_level": reading_level,
             "key_vocab": parsed.get("key_vocab") or [],
             "audio_url": f"/api/v1/omlx/dialogue-audio/{cache_key}",

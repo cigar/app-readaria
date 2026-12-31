@@ -6,17 +6,20 @@ export const generateDialoguePodcast = (payload) =>
 export const generateDialogueScript = (payload) =>
   api.post('/api/v1/omlx/dialogue-script', payload, { timeout: 45000 })
 
-export const getMorningBriefing = (issueDate = null) =>
+export const getMorningBriefing = (issueDate = null, lang = 'en') =>
   api.get('/api/v1/omlx/morning-briefing', {
-    params: issueDate ? { issue_date: issueDate } : {},
+    params: { ...(issueDate ? { issue_date: issueDate } : {}), lang },
     timeout: 15000
   })
 
-export const generateMorningBriefing = (issueDate = null) =>
+export const generateMorningBriefing = (issueDate = null, lang = 'en') =>
   api.post('/api/v1/omlx/morning-briefing/generate', null, {
-    params: issueDate ? { issue_date: issueDate } : {},
+    params: { ...(issueDate ? { issue_date: issueDate } : {}), lang },
     timeout: 150000
   })
+
+export const translateParagraphs = (paragraphs, target_lang = 'zh') =>
+  api.post('/api/v1/omlx/translate-paragraphs', { paragraphs, target_lang }, { timeout: 60000 })
 
 export const getStudyStats = () =>
   api.get('/api/v1/omlx/study-stats', { timeout: 10000 })

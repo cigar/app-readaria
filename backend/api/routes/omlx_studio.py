@@ -49,6 +49,11 @@ class SemanticSearchRequest(BaseModel):
     top_k: int = Field(default=10, ge=1, le=25)
 
 
+class TranslateParagraphsRequest(BaseModel):
+    paragraphs: list[str] = Field(..., min_length=1, max_length=25)
+    target_lang: str = "zh"
+
+
 def create_omlx_studio_router(
     *,
     db_manager: Any,
@@ -132,9 +137,10 @@ def create_omlx_studio_router(
     @router.get("/morning-briefing")
     async def get_morning_briefing(
         issue_date: Optional[str] = None,
+        lang: str = "en",
         current_user: dict = Depends(get_current_user),
     ):
-        cached = studio.get_cached_morning_briefing(issue_date)
+        cached = studio.get_cached_morning_briefing(issue_date, lang=lang)
         if cached:
             return {"ready": True, "briefing": cached}
         return {"ready": False, "briefing": None}
@@ -142,16 +148,41 @@ def create_omlx_studio_router(
     @router.post("/morning-briefing/generate")
     async def generate_morning_briefing(
         issue_date: Optional[str] = None,
+        lang: str = "en",
         current_user: dict = Depends(get_current_user),
     ):
         try:
             briefing = await studio.generate_daily_morning_briefing(
                 db_manager=db_manager,
                 issue_date=issue_date,
+                lang=lang,
             )
             return {"ready": True, "briefing": briefing}
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"每日早报生成失败: {exc}")
+
+    @router.post("/translate-paragraphs")
+    async def translate_paragraphs(
+        payload: TranslateParagraphsRequest,
+        current_user: dict = Depends(get_current_user),
+    ):
+        from backend.nlp.openai_client import call_llm_json
+
+        cleaned = [str(p or "").strip()[:1200] for p in payload.paragraphs[:25] if str(p or "").strip()]
+        if not cleaned:
+            return {"translations": []}
+        target = "Simplified Chinese" if str(payload.target_lang).lower().startswith("zh") else "natural English"
+        indexed = "\n".join(f"[{i}] {p}" for i, p in enumerate(cleaned))
+        prompt = (
+            f"Translate each numbered paragraph below into fluent, accurate {target}.\n"
+            f"{indexed}\n\n"
+            'Return ONLY valid JSON: {"translations": ["translation 0", "translation 1", ...]} with the exact same count and order.'
+        )
+        parsed = call_llm_json(prompt, max_tokens=2600, temperature=0.2)
+        translations = parsed.get("translations") if isinstance(parsed, dict) else None
+        if not isinstance(translations, list):
+            raise HTTPException(status_code=503, detail="段落翻译暂时不可用，请稍后重试")
+        return {"translations": [str(x or "").strip() for x in translations[: len(cleaned)]]}
 
     def _ensure_study_log_table() -> None:
         with db_manager.connection_scope():

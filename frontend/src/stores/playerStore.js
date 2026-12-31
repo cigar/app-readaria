@@ -75,7 +75,14 @@ export const usePlayerStore = defineStore('player', () => {
   )
 
   // ===== 播放设置 =====
-  const playbackRate = ref(1.0) // 播放速度 (0.75 - 2.0)
+  const savedPlaybackRate = (() => {
+    try {
+      const r = parseFloat(localStorage.getItem('tts_playback_rate') || '')
+      return Number.isFinite(r) && r >= 0.5 && r <= 2.0 ? r : 1.0
+    } catch { return 1.0 }
+  })()
+  const playbackRate = ref(savedPlaybackRate) // 播放速度 (0.5 - 2.0，跨会话持久记忆)
+  let prewarmedNextForArticleKey = null
   const volume = ref(1.0) // 音量 (0 - 1)
   const playMode = ref(localStorage.getItem('tts_play_mode') || 'sequential') // 'sequential' | 'single_once' | 'single_loop'
   const selectedVoiceId = ref(localStorage.getItem('tts_voice_id') || 'jack') // 'jack' | 'rose' | 'oliver' | 'emma'
@@ -1039,6 +1046,7 @@ export const usePlayerStore = defineStore('player', () => {
   const setPlaybackRate = (rate) => {
     const newRate = Math.max(0.5, Math.min(2.0, rate))
     playbackRate.value = newRate
+    try { localStorage.setItem('tts_playback_rate', String(newRate)) } catch {}
 
     if (useFallback.value && legacyTts && legacyTts.setRate) {
       legacyTts.setRate(newRate)
@@ -1060,6 +1068,20 @@ export const usePlayerStore = defineStore('player', () => {
   const updateProgress = (current, total) => {
     currentTime.value = current
     totalTime.value = total
+    // 播放超过 70% 时，提前后台预热队列中下一篇文章，实现跨篇 0 秒无缝连播
+    if (
+      total > 15 &&
+      current / total >= 0.7 &&
+      playMode.value === 'sequential' &&
+      playlist.value.length > 1 &&
+      currentIndex.value < playlist.value.length - 1
+    ) {
+      const curKey = currentArticle.value?.id || currentArticle.value?.url || String(currentIndex.value)
+      if (prewarmedNextForArticleKey !== curKey) {
+        prewarmedNextForArticleKey = curKey
+        preloadNextArticle().catch(() => {})
+      }
+    }
   }
 
   /**

@@ -10,6 +10,9 @@
     >
       <template #right>
         <div class="nav-actions">
+          <button type="button" class="nav-action-btn aa-btn" aria-label="排版设置" @click="showTypographySheet = true">
+            Aa
+          </button>
           <button type="button" class="nav-action-btn" aria-label="Play" @click="playCurrentArticle">
             <van-icon name="play-circle-o" size="21" />
           </button>
@@ -75,12 +78,26 @@
         <van-button round plain icon="plus" @click="addCurrentToQueue">
           {{ $t('articles.addToQueue') }}
         </van-button>
+        <van-button
+          round
+          plain
+          :loading="translatingBilingual"
+          @click="toggleBilingualMode"
+        >
+          {{ bilingualMode ? '隐藏译文' : '中英对照' }}
+        </van-button>
       </div>
 
-      <!-- 文章正文：无内容时仅展示骨架，避免正文二次跳变 -->
-      <div class="article-body">
+      <!-- 文章正文：支持 Aa 排版设置与一键中英段落对照 -->
+      <div class="article-body" :style="readerBodyStyle">
         <template v-if="hasContent">
-          <transition name="fade" appear>
+          <div v-if="bilingualMode && bilingualPairs.length" class="bilingual-pairs">
+            <div v-for="(pair, idx) in bilingualPairs" :key="idx" class="bilingual-pair">
+              <p class="pair-orig">{{ pair.orig }}</p>
+              <p class="pair-trans">{{ pair.trans }}</p>
+            </div>
+          </div>
+          <transition v-else name="fade" appear>
             <div key="body" v-html="sanitizedContent"></div>
           </transition>
         </template>
@@ -159,6 +176,66 @@
         {{ $t('articleDetail.share') }}
       </van-button>
     </div>
+    <!-- Aa 排版设置弹窗 -->
+    <van-popup v-model:show="showTypographySheet" position="bottom" round safe-area-inset-bottom>
+      <div class="typo-sheet">
+        <div class="typo-head">
+          <h3>阅读排版设置</h3>
+          <van-icon name="cross" size="18" @click="showTypographySheet = false" />
+        </div>
+        <div class="typo-row">
+          <span class="typo-label">字号</span>
+          <div class="typo-pills">
+            <button
+              v-for="sz in [15, 17, 19, 21]"
+              :key="sz"
+              type="button"
+              class="typo-pill"
+              :class="{ active: readerPrefs.fontSize === sz }"
+              @click="updateReaderPref('fontSize', sz)"
+            >
+              {{ sz }}px
+            </button>
+          </div>
+        </div>
+        <div class="typo-row">
+          <span class="typo-label">行距</span>
+          <div class="typo-pills">
+            <button
+              v-for="lh in [{ v: 1.65, l: '紧凑' }, { v: 1.85, l: '舒适' }, { v: 2.1, l: '宽松' }]"
+              :key="lh.v"
+              type="button"
+              class="typo-pill"
+              :class="{ active: readerPrefs.lineHeight === lh.v }"
+              @click="updateReaderPref('lineHeight', lh.v)"
+            >
+              {{ lh.l }}
+            </button>
+          </div>
+        </div>
+        <div class="typo-row">
+          <span class="typo-label">字体</span>
+          <div class="typo-pills">
+            <button
+              type="button"
+              class="typo-pill"
+              :class="{ active: readerPrefs.fontFamily === 'sans' }"
+              @click="updateReaderPref('fontFamily', 'sans')"
+            >
+              无衬线
+            </button>
+            <button
+              type="button"
+              class="typo-pill"
+              :class="{ active: readerPrefs.fontFamily === 'serif' }"
+              @click="updateReaderPref('fontFamily', 'serif')"
+            >
+              衬线书卷
+            </button>
+          </div>
+        </div>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -638,6 +715,79 @@ export default {
       }
     }
 
+    // Aa 阅读排版设置 + 一键段落中英对照
+    const showTypographySheet = ref(false)
+    const readerPrefs = ref((() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem('readaria_reader_prefs') || '{}')
+        return {
+          fontSize: Number(saved.fontSize) || 17,
+          lineHeight: Number(saved.lineHeight) || 1.85,
+          fontFamily: saved.fontFamily === 'serif' ? 'serif' : 'sans'
+        }
+      } catch {
+        return { fontSize: 17, lineHeight: 1.85, fontFamily: 'sans' }
+      }
+    })())
+
+    const updateReaderPref = (key, val) => {
+      readerPrefs.value = { ...readerPrefs.value, [key]: val }
+      try { localStorage.setItem('readaria_reader_prefs', JSON.stringify(readerPrefs.value)) } catch {}
+    }
+
+    const readerBodyStyle = computed(() => ({
+      fontSize: `${readerPrefs.value.fontSize}px`,
+      lineHeight: String(readerPrefs.value.lineHeight),
+      fontFamily: readerPrefs.value.fontFamily === 'serif' ? 'var(--readaria-serif)' : 'inherit'
+    }))
+
+    const bilingualMode = ref(false)
+    const translatingBilingual = ref(false)
+    const bilingualPairs = ref([])
+
+    const extractPlainParagraphs = (rawHtml) => {
+      if (!rawHtml) return []
+      const div = document.createElement('div')
+      div.innerHTML = String(rawHtml)
+      const pNodes = Array.from(div.querySelectorAll('p, li, blockquote, h2, h3'))
+      const texts = pNodes.length
+        ? pNodes.map((n) => (n.textContent || '').trim()).filter((t) => t.length >= 12)
+        : String(rawHtml).split(/\n+/).map((s) => s.trim()).filter((t) => t.length >= 12)
+      return texts.slice(0, 20)
+    }
+
+    const toggleBilingualMode = async () => {
+      if (bilingualMode.value) {
+        bilingualMode.value = false
+        return
+      }
+      if (bilingualPairs.value.length) {
+        bilingualMode.value = true
+        return
+      }
+      const paras = extractPlainParagraphs(article.value?.content || '')
+      if (!paras.length) {
+        showToast('暂无可翻译的正文段落')
+        return
+      }
+      translatingBilingual.value = true
+      try {
+        const { translateParagraphs } = await import('@/api/omlx')
+        const isZh = /[\u4e00-\u9fff]{8,}/.test(paras.slice(0, 2).join(''))
+        const res = await translateParagraphs(paras, isZh ? 'en' : 'zh')
+        const translations = res?.data?.translations || res?.translations || []
+        bilingualPairs.value = paras.map((orig, i) => ({
+          orig,
+          trans: translations[i] || ''
+        }))
+        bilingualMode.value = true
+      } catch (err) {
+        showToast(err?.response?.data?.detail || '段落翻译暂时不可用')
+      } finally {
+        translatingBilingual.value = false
+      }
+    }
+
     // 切换收藏状态
     const toggleSave = async () => {
       const currentUrl = (typeof display !== 'undefined' && display.value?.url) || article.value?.url
@@ -798,6 +948,15 @@ export default {
       togglePlayPause,
       stopPlayer,
       playerStore,
+      // Aa 排版与中英对照
+      showTypographySheet,
+      readerPrefs,
+      updateReaderPref,
+      readerBodyStyle,
+      bilingualMode,
+      translatingBilingual,
+      bilingualPairs,
+      toggleBilingualMode,
       t
     }
   }
@@ -1057,5 +1216,95 @@ export default {
 .action-bar .van-button {
   flex: 1;
   min-height: 44px;
+}
+
+.aa-btn {
+  font-family: var(--readaria-serif);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.bilingual-pairs {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bilingual-pair {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--readaria-surface);
+  border: 1px solid var(--readaria-border);
+}
+
+.pair-orig {
+  margin: 0 0 8px;
+  color: var(--readaria-ink);
+}
+
+.pair-trans {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--readaria-border);
+  color: var(--readaria-muted);
+  font-size: 0.92em;
+}
+
+.typo-sheet {
+  padding: 16px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+  background: var(--readaria-surface);
+  color: var(--readaria-ink);
+}
+
+.typo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.typo-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.typo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.typo-label {
+  font-size: 13px;
+  color: var(--readaria-muted);
+  min-width: 36px;
+}
+
+.typo-pills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.typo-pill {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-elevated);
+  color: var(--readaria-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.typo-pill.active {
+  background: var(--readaria-cta-bg);
+  border-color: var(--readaria-cta-bg);
+  color: var(--readaria-cta-fg);
 }
 </style>

@@ -60,12 +60,23 @@
       <!-- 🌅 每日 5 分钟全球外刊双人早报置顶卡 -->
       <section class="morning-hero">
         <div class="morning-hero-left">
-          <span class="morning-kicker">🌅 每日全球外刊 · 5 分钟双人早报</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+            <span class="morning-kicker" style="margin:0;">🌅 每日 5 分钟双人早报</span>
+            <button
+              type="button"
+              class="dlg-ctrl-btn"
+              style="height:24px;padding:0 9px;font-size:11px;"
+              :disabled="morningLoading"
+              @click="toggleMorningLang"
+            >
+              {{ morningLang === 'zh' ? '🇨🇳 中文版 · 切英文' : '🇺🇸 英文版 · 切中文' }}
+            </button>
+          </div>
           <h2 class="morning-title">
-            {{ morningBriefing?.podcast_title || 'Jack & Rose 带你 5 分钟速览今日 5 大外刊头条' }}
+            {{ morningBriefing?.podcast_title || (morningLang === 'zh' ? 'Jack & Rose 中文 5 分钟速览今日热点' : 'Jack & Rose 带你 5 分钟速览今日全球头条') }}
           </h2>
           <p class="morning-sub">
-            {{ morningBriefing ? '已预生成就绪 · 点击即刻免手连听，支持逐句高亮与暂停追问' : '串联科技 / 财经 / 体育 / 生活 / 旅行 5 大头条 + 核心词汇复盘' }}
+            {{ morningBriefing ? '已预生成就绪 · 点击即刻免手连听，支持逐句高亮与暂停追问' : '串联中文精选 / 科技 / 财经 / 体育 / 生活 / 旅行核心头条' }}
           </p>
         </div>
         <button
@@ -334,6 +345,15 @@
             <button type="button" class="dlg-ctrl-btn" aria-label="下一句" @click="dialogueStore.stepTurn(1)">⏭</button>
             <button type="button" class="dlg-ctrl-btn" @click="dialogueStore.cycleSpeed()">
               {{ dialogueStore.playbackRate }}x
+            </button>
+            <button
+              v-if="dialogueStore.activeDialogue?.audio_url"
+              type="button"
+              class="dlg-ctrl-btn"
+              :disabled="dialogueStore.isCachingOffline"
+              @click="handleToggleOfflineDialogue"
+            >
+              {{ dialogueStore.isCachingOffline ? '缓存中' : (dialogueStore.offlineCachedFlag ? '✓ 已离线' : '离线') }}
             </button>
             <button type="button" class="dlg-ctrl-btn" @click="dialogueStore.isSheetOpen = false">
               后台
@@ -652,6 +672,19 @@ function toggleDialogueLang() {
   handleOpenDialogue(lastDialogueArticle.value, next)
 }
 
+const morningLang = ref(localStorage.getItem('readaria_morning_lang') || 'zh')
+
+async function toggleMorningLang() {
+  morningLang.value = morningLang.value === 'zh' ? 'en' : 'zh'
+  localStorage.setItem('readaria_morning_lang', morningLang.value)
+  morningBriefing.value = null
+  try {
+    const mRes = await getMorningBriefing(null, morningLang.value)
+    const m = mRes?.data || mRes
+    if (m?.ready && m?.briefing) morningBriefing.value = m.briefing
+  } catch {}
+}
+
 async function handlePlayMorningBriefing() {
   dialogueStore.primeAudioGesture()
   activateAudioSource('dialogue')
@@ -666,7 +699,7 @@ async function handlePlayMorningBriefing() {
   dialogueStore.isPreparingScript = true
   dialogueStore.isSheetOpen = true
   try {
-    const res = await generateMorningBriefing()
+    const res = await generateMorningBriefing(null, morningLang.value)
     const data = res?.data || res
     dialogueStore.isPreparingScript = false
     if (data?.briefing) {
@@ -685,6 +718,15 @@ async function handlePlayMorningBriefing() {
 
 function pauseDialogueForQuestion() {
   dialogueStore.pause()
+}
+
+async function handleToggleOfflineDialogue() {
+  try {
+    const cached = await dialogueStore.toggleOfflineCache()
+    showToast(cached ? '已缓存到本地，断网/地铁也能秒播' : '已移除本地离线缓存')
+  } catch {
+    showToast('离线缓存失败，请稍后重试')
+  }
 }
 
 async function submitDialogueQuestion() {
@@ -712,7 +754,7 @@ async function loadStudyStats() {
       getLearningProfile().catch(() => null),
       listVocab(true).catch(() => null),
       getStudyStats().catch(() => null),
-      getMorningBriefing().catch(() => null)
+      getMorningBriefing(null, morningLang.value).catch(() => null)
     ])
     const p = pRes?.data || pRes
     const v = vRes?.data || vRes
