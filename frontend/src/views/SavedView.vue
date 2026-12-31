@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { showToast } from 'vant'
 import { getSavedArticles } from '@/api/feeds'
+import { AppCard } from '@/components/ui'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -74,37 +75,40 @@ const viewArticle = (article) => {
     <van-nav-bar :title="$t('saved.title')" fixed placeholder />
 
     <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
-      <template v-if="articles.length === 0 && loading">
-        <div v-for="i in 5" :key="i" class="skeleton-card">
-          <van-skeleton title :row="3" />
-        </div>
-      </template>
+      <main class="saved-shell">
+        <template v-if="articles.length === 0 && loading">
+          <AppCard v-for="i in 5" :key="i" class="skeleton-card">
+            <van-skeleton title :row="3" />
+          </AppCard>
+        </template>
 
-      <van-list
-        v-else
-        v-model:loading="loading"
-        :finished="finished"
-        :finished-text="$t('common.noMore')"
-        @load="onLoad"
-      >
-        <div
-          v-for="article in articles"
-          :key="article.url"
-          class="article-card"
-          @click="viewArticle(article)"
+        <van-list
+          v-else
+          v-model:loading="loading"
+          :finished="finished"
+          :finished-text="$t('common.noMore')"
+          @load="onLoad"
         >
-          <div class="article-header">
-            <h3 class="article-title">{{ article.title }}</h3>
-            <div class="article-meta">
-              <span class="article-source">{{ $t('saved.savedLabel') }}</span>
-              <span class="article-time">{{ formatDate(article.published_at) }}</span>
+          <AppCard
+            v-for="article in articles"
+            :key="article.url"
+            as="article"
+            class="article-card"
+            @click="viewArticle(article)"
+          >
+            <div class="article-header">
+              <h3 class="article-title">{{ article.title }}</h3>
+              <div class="article-meta">
+                <span class="article-source">{{ $t('saved.savedLabel') }}</span>
+                <span class="article-time">{{ formatDate(article.published_at) }}</span>
+              </div>
             </div>
-          </div>
-          <div class="article-summary">{{ (article.summary || '').replace(/<[^>]*>/g, '').slice(0, 120) }}</div>
-        </div>
-      </van-list>
+            <div class="article-summary">{{ (article.summary || '').replace(/<[^>]*>/g, '').slice(0, 120) }}</div>
+          </AppCard>
+        </van-list>
 
-      <van-empty v-if="articles.length === 0 && !loading && finished" :description="$t('saved.empty')" />
+        <van-empty v-if="articles.length === 0 && !loading && finished" :description="$t('saved.empty')" />
+      </main>
     </van-pull-refresh>
   </div>
 </template>
@@ -118,14 +122,18 @@ const viewArticle = (article) => {
   padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
 }
 
+.saved-shell {
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+  max-width: var(--page-max-width, 780px);
+  margin: 0 auto;
+}
+
 .skeleton-card,
 .article-card {
-  background: var(--readaria-surface);
-  margin: 12px;
-  padding: 16px;
-  border-radius: 22px;
-  border: 1px solid var(--readaria-border);
-  box-shadow: var(--readaria-card-shadow);
+  margin-bottom: 12px;
+  cursor: pointer;
 }
 
 .article-header {

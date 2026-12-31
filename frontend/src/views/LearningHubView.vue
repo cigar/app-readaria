@@ -8,8 +8,8 @@
       @click-left="$router.back()"
     />
 
-    <!-- 阅读等级卡 -->
-    <div class="section-card level-card">
+    <!-- 阅读等级卡（统一设计系统 AppCard hero + AppButton） -->
+    <AppCard variant="hero" class="level-card">
       <div>
         <div class="level-title">当前英语阅读等级</div>
         <div class="level-row">
@@ -19,10 +19,10 @@
           </span>
         </div>
       </div>
-      <van-button round size="small" type="primary" class="level-btn" @click="openLevelTest">
+      <AppButton variant="primary" size="sm" @click="openLevelTest">
         {{ profile.score !== null ? '重新测评' : '开始等级测试' }}
-      </van-button>
-    </div>
+      </AppButton>
+    </AppCard>
 
     <van-tabs
       v-model:active="activeTab"
@@ -135,7 +135,7 @@
       <!-- Tab 2: 生词本 & 闪卡复习 -->
       <van-tab title="生词本复习" name="vocab">
         <div class="vocab-toolbar">
-          <van-switch v-model="dueOnly" size="22px" active-color="#c75b39" @change="loadVocab" />
+          <van-switch v-model="dueOnly" size="22px" active-color="var(--readaria-accent)" @change="loadVocab" />
           <span>仅显示待复习 ({{ vocabItems.length }})</span>
         </div>
 
@@ -272,9 +272,9 @@
             </van-radio-group>
           </div>
         </div>
-        <van-button block round type="primary" class="submit-btn" @click="finishLevelTest">
+        <AppButton variant="primary" block class="submit-btn" @click="finishLevelTest">
           提交测评
-        </van-button>
+        </AppButton>
       </div>
     </van-popup>
 
@@ -412,6 +412,7 @@ import {
 } from '@/api/omlx'
 import { isTypingTarget } from '@/utils/keyboard'
 import { activateAudioSource, registerAudioSource, unlockAudioElement } from '@/composables/useAudioCoordinator'
+import { AppCard, AppButton } from '@/components/ui'
 
 const route = useRoute()
 const articleId = computed(() => (route.query.articleId ? Number(route.query.articleId) : null))

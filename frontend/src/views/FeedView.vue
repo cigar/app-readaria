@@ -18,6 +18,7 @@ import { useOnboardingStore } from '@/stores/onboardingStore'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { resolveSourceName } from '@/utils/sourceName'
 import { trackArticlesFirstSynced } from '@/utils/analytics'
+import { AppCard, AppButton, AppTile, AppSegmented } from '@/components/ui'
 
 const { t, locale } = useI18n()
 const router = useRouter()
@@ -766,30 +767,20 @@ const emptyStateDescription = computed(() => {
         </div>
       </template>
 
-      <!-- 核心学习入口：每日外刊精选 & 分级精读/生词本 -->
+      <!-- 核心学习入口：每日精选 & 分级精读/生词本（统一设计系统 AppTile） -->
       <div class="mvp-shortcuts">
-        <button
-          type="button"
-          class="shortcut-card"
+        <AppTile
+          icon="🌍"
+          title="每日精选"
+          subtitle="6 大中英主题 · 连播精听"
           @click="router.push({ name: 'curated-daily' })"
-        >
-          <span class="shortcut-icon">🌍</span>
-          <span class="shortcut-text">
-            <strong>每日外刊精选</strong>
-            <small>5 主题 · 连播精听</small>
-          </span>
-        </button>
-        <button
-          type="button"
-          class="shortcut-card"
+        />
+        <AppTile
+          icon="✨"
+          title="分级精读 · 生词"
+          subtitle="CEFR 测评 · 语法精讲"
           @click="router.push({ name: 'learning-hub' })"
-        >
-          <span class="shortcut-icon">✨</span>
-          <span class="shortcut-text">
-            <strong>分级精读 · 生词</strong>
-            <small>CEFR 测评 · 语法精讲</small>
-          </span>
-        </button>
+        />
       </div>
 
       <!-- First podcast CTA for onboarding users -->
@@ -814,36 +805,24 @@ const emptyStateDescription = computed(() => {
         :finished-text="$t('common.noMore')"
         @load="onLoad"
       >
-        <div v-if="shouldShowLaunchModules" class="feed-overview">
+        <AppCard v-if="shouldShowLaunchModules" variant="hero" class="feed-overview">
           <p class="overview-kicker">{{ $t('feed.launchToday') }}</p>
           <h2>{{ feedOverviewSummary }}</h2>
-          <button class="overview-cta" @click.stop="router.push({ name: 'listen', query: { scrollTo: 'podcast' } })">
+          <AppButton variant="primary" size="sm" @click.stop="router.push({ name: 'listen' })">
             {{ feedPodcastCtaLabel }}
-          </button>
-        </div>
+          </AppButton>
+        </AppCard>
 
         <div v-if="hasFeeds" class="quick-filter-row">
-          <button
-            class="quick-filter"
-            :class="{ active: quickFilter === 'all' }"
-            @click="quickFilter = 'all'"
-          >
-            {{ $t('articles.allStatus') }}
-          </button>
-          <button
-            class="quick-filter"
-            :class="{ active: quickFilter === 'unread' }"
-            @click="quickFilter = 'unread'"
-          >
-            {{ $t('articles.unread') }}
-          </button>
-          <button
-            class="quick-filter"
-            :class="{ active: quickFilter === 'playable' }"
-            @click="quickFilter = 'playable'"
-          >
-            {{ $t('articles.playable') }}
-          </button>
+          <AppSegmented
+            v-model="quickFilter"
+            :options="[
+              { value: 'all', label: $t('articles.allStatus') },
+              { value: 'unread', label: $t('articles.unread') },
+              { value: 'playable', label: $t('articles.playable') }
+            ]"
+            aria-label="文章状态筛选"
+          />
         </div>
 
         <div

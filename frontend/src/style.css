@@ -1,3 +1,5 @@
+@import './styles/tokens.css';
+
 /* 全局样式 - 移动端优先 */
 :root {
   color-scheme: light;
@@ -25,6 +27,12 @@
   --van-slider-active-background: var(--readaria-accent);
   --van-tabbar-item-active-color: var(--readaria-accent);
   --van-nav-bar-icon-color: var(--readaria-navy);
+  --van-radius-md: var(--radius-sm);
+  --van-radius-lg: var(--radius-md);
+  --van-button-radius: var(--radius-md);
+  --van-dialog-radius: var(--radius-lg);
+  --van-popup-round-radius: 24px;
+  --van-cell-group-inset-radius: var(--radius-lg);
 }
 
 /* 暖夜深色模式（三层高度层级：#0f141c 画布 / #171e2b 卡片 / #202938 浮层输入框） */

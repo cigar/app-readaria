@@ -41,31 +41,30 @@
     <!-- 桌面端宽屏页头 -->
     <header v-else class="desktop-page-header">
       <div>
-        <h1 class="desktop-page-title">每日外刊精选</h1>
-        <p class="desktop-page-sub">5 大外刊主题 · 每日 Top 10 · 播客级自然朗读与分级精读</p>
+        <h1 class="desktop-page-title">每日精选</h1>
+        <p class="desktop-page-sub">6 大中英主题 · 每日 Top 10 · 播客级自然朗读与分级精读</p>
       </div>
-      <button
-        type="button"
-        class="desktop-refresh-btn"
+      <AppButton
+        variant="secondary"
+        size="sm"
+        :loading="refreshing"
         :disabled="refreshing"
         @click="handleRefresh"
       >
-        <van-loading v-if="refreshing" size="14" color="var(--readaria-navy)" />
-        <span>{{ refreshing ? '刷新中...' : '刷新今日精选' }}</span>
-      </button>
+        {{ refreshing ? '刷新中...' : '刷新今日精选' }}
+      </AppButton>
     </header>
 
-    <!-- 5 主题标签栏（主视觉统一暖陶色下划线） -->
+    <!-- 6 主题标签栏（主视觉统一暖陶色下划线） -->
     <div class="curated-shell">
-      <!-- 🌅 每日 5 分钟全球外刊双人早报置顶卡 -->
-      <section class="morning-hero">
+      <!-- 🌅 每日 5 分钟双人早报置顶卡（统一 AppCard hero + AppButton） -->
+      <AppCard variant="hero" class="morning-hero">
         <div class="morning-hero-left">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+          <div class="morning-top-inline">
             <span class="morning-kicker" style="margin:0;">🌅 每日 5 分钟双人早报</span>
             <button
               type="button"
-              class="dlg-ctrl-btn"
-              style="height:24px;padding:0 9px;font-size:11px;"
+              class="morning-lang-pill"
               :disabled="morningLoading"
               @click="toggleMorningLang"
             >
@@ -79,16 +78,16 @@
             {{ morningBriefing ? '已预生成就绪 · 点击即刻免手连听，支持逐句高亮与暂停追问' : '串联中文精选 / 科技 / 财经 / 体育 / 生活 / 旅行核心头条' }}
           </p>
         </div>
-        <button
-          type="button"
-          class="morning-play-btn"
+        <AppButton
+          variant="primary"
+          :loading="morningLoading"
           :disabled="morningLoading"
+          class="morning-play-cta"
           @click="handlePlayMorningBriefing"
         >
-          <van-loading v-if="morningLoading" size="15" color="#fbf7f0" />
-          <span v-else>{{ morningBriefing ? '▶ 立即秒播' : '✨ 生成早报' }}</span>
-        </button>
-      </section>
+          {{ morningBriefing ? '▶ 立即秒播' : '✨ 生成早报' }}
+        </AppButton>
+      </AppCard>
 
       <van-tabs
         v-model:active="activeTopic"
@@ -188,9 +187,9 @@
           <!-- 空态 -->
           <div v-else-if="currentArticles.length === 0" class="empty-wrap">
             <van-empty description="今日暂无精选文章">
-              <van-button round size="small" type="primary" :loading="refreshing" @click="handleRefresh">
+              <AppButton variant="primary" size="sm" :loading="refreshing" @click="handleRefresh">
                 刷新今日精选
-              </van-button>
+              </AppButton>
             </van-empty>
           </div>
 
@@ -328,6 +327,7 @@ import { activateAudioSource, registerAudioSource } from '@/composables/useAudio
 import { useBreakpoint } from '@/composables/useBreakpoint'
 import { useThemeMode } from '@/composables/useThemeMode'
 import { useSleepTimer } from '@/composables/useSleepTimer'
+import { AppCard, AppButton } from '@/components/ui'
 
 const router = useRouter()
 const playerStore = usePlayerStore()
@@ -1335,15 +1335,10 @@ onMounted(() => {
 
 .morning-hero {
   margin: 12px 14px 8px;
-  padding: 16px 18px;
-  border-radius: 20px;
-  background: linear-gradient(135deg, #172130 0%, #24344c 60%, #3a2d28 100%);
-  color: #fbf7f0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  box-shadow: 0 12px 28px rgba(23, 33, 48, 0.16);
 }
 
 .morning-hero-left {
@@ -1351,13 +1346,33 @@ onMounted(() => {
   flex: 1;
 }
 
+.morning-top-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
 .morning-kicker {
   display: inline-block;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.03em;
-  color: #f3a483;
-  margin-bottom: 4px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--readaria-accent);
+}
+
+.morning-lang-pill {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill, 999px);
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-elevated);
+  color: var(--readaria-ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .morning-title {
@@ -1366,35 +1381,18 @@ onMounted(() => {
   font-size: 17px;
   font-weight: 700;
   line-height: 1.35;
-  color: #fbf7f0;
+  color: var(--readaria-ink);
 }
 
 .morning-sub {
   margin: 0;
-  font-size: 12px;
-  color: rgba(251, 247, 240, 0.74);
-  line-height: 1.45;
+  font-size: 12.5px;
+  color: var(--readaria-muted);
+  line-height: 1.5;
 }
 
-.morning-play-btn {
-  height: 40px;
-  padding: 0 16px;
-  border: none;
-  border-radius: 999px;
-  background: #c75b39;
-  color: #fbf7f0;
-  font-size: 13px;
-  font-weight: 700;
+.morning-play-cta {
   flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  box-shadow: 0 6px 16px rgba(199, 91, 57, 0.35);
-}
-
-.morning-play-btn:disabled {
-  opacity: 0.6;
 }
 
 @media (max-width: 520px) {
@@ -1402,7 +1400,7 @@ onMounted(() => {
     flex-direction: column;
     align-items: stretch;
   }
-  .morning-play-btn {
+  .morning-play-cta {
     width: 100%;
   }
 }

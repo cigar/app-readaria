@@ -19,6 +19,13 @@ import { setLocale } from '@/i18n'
 import request from '@/api/request'
 import { frontendLogCollector } from '@/utils/frontendLogCollector'
 import { useThemeMode } from '@/composables/useThemeMode'
+import { AppCard, AppSegmented, AppButton, AppTile, AppAccordion } from '@/components/ui'
+
+const themeOptions = [
+  { value: 'auto', label: '自动' },
+  { value: 'light', icon: '☀️', label: '日间' },
+  { value: 'dark', icon: '🌙', label: '夜间' }
+]
 
 const { t, locale } = useI18n({ useScope: 'global' })
 const { mode: themeMode, setTheme } = useThemeMode()
@@ -448,7 +455,7 @@ const handleImportOpml = async (event) => {
 
     <main class="me-shell">
       <!-- 1. 顶部个人名片 + 实时学习状态条 -->
-      <section class="profile-hero">
+      <AppCard variant="hero" class="profile-hero">
         <div class="profile-top">
           <div class="avatar">{{ currentUser?.username?.charAt(0).toUpperCase() || 'U' }}</div>
           <div class="user-info">
@@ -484,23 +491,18 @@ const handleImportOpml = async (event) => {
             <span>本地离线</span>
           </button>
         </div>
-      </section>
+      </AppCard>
 
       <!-- 2. 快捷功能宫格（移动端 2x2 / 平板桌面 4 列） -->
       <section class="quick-grid" aria-label="快捷入口">
-        <button
+        <AppTile
           v-for="entry in quickEntries"
           :key="entry.routeName"
-          type="button"
-          class="quick-tile"
+          :icon="entry.icon"
+          :title="entry.title"
+          :subtitle="entry.sub"
           @click="router.push({ name: entry.routeName })"
-        >
-          <span class="quick-icon">{{ entry.icon }}</span>
-          <span class="quick-copy">
-            <strong>{{ entry.title }}</strong>
-            <small>{{ entry.sub }}</small>
-          </span>
-        </button>
+        />
       </section>
 
       <!-- 3. PWA 安装引导卡（未安装时显示） -->
@@ -529,38 +531,18 @@ const handleImportOpml = async (event) => {
       <!-- 4. 外观与语音播报偏好 -->
       <section class="me-group">
         <p class="group-kicker">外观与语音播报</p>
-        <div class="group-card">
+        <AppCard padding="none">
           <div class="theme-row">
             <div class="theme-row-head">
               <strong>外观主题</strong>
               <span>暖纸日间 / 暖夜深色，支持跟随系统</span>
             </div>
-            <div class="theme-segmented" role="radiogroup" aria-label="外观主题">
-              <button
-                type="button"
-                class="theme-seg-btn"
-                :class="{ active: themeMode === 'auto' }"
-                @click="setTheme('auto')"
-              >
-                自动
-              </button>
-              <button
-                type="button"
-                class="theme-seg-btn"
-                :class="{ active: themeMode === 'light' }"
-                @click="setTheme('light')"
-              >
-                ☀️ 日间
-              </button>
-              <button
-                type="button"
-                class="theme-seg-btn"
-                :class="{ active: themeMode === 'dark' }"
-                @click="setTheme('dark')"
-              >
-                🌙 夜间
-              </button>
-            </div>
+            <AppSegmented
+              :model-value="themeMode"
+              :options="themeOptions"
+              aria-label="外观主题"
+              @change="setTheme"
+            />
           </div>
           <van-cell
             :title="$t('me.language')"
@@ -589,13 +571,13 @@ const handleImportOpml = async (event) => {
               />
             </template>
           </van-cell>
-        </div>
+        </AppCard>
       </section>
 
       <!-- 5. 订阅数据与反馈 -->
       <section class="me-group">
         <p class="group-kicker">订阅数据与反馈</p>
-        <div class="group-card">
+        <AppCard padding="none">
           <van-cell :title="$t('me.opmlImport')" is-link @click="triggerImportOpml" />
           <van-cell :title="$t('me.opmlExport')" is-link @click="handleExportOpml" />
           <input ref="fileInput" type="file" accept=".opml,.xml" style="display:none" @change="handleImportOpml" />
@@ -615,43 +597,32 @@ const handleImportOpml = async (event) => {
             is-link
             @click="openFeedback"
           />
-        </div>
+        </AppCard>
       </section>
 
-      <!-- 6. 关于与隐私（统一圆角卡片 + 原生折叠，杜绝 van-collapse 方角发丝线） -->
+      <!-- 6. 关于与隐私（使用统一设计系统 AppAccordion） -->
       <section class="me-group">
         <p class="group-kicker">关于与账号</p>
-        <div class="group-card">
-          <button
-            type="button"
-            class="about-toggle-btn"
-            :aria-expanded="aboutExpanded"
-            @click="aboutExpanded = !aboutExpanded"
-          >
-            <span>{{ $t('me.about') }}</span>
-            <van-icon :name="aboutExpanded ? 'arrow-up' : 'arrow-down'" class="about-toggle-icon" />
-          </button>
-          <div v-if="aboutExpanded" class="about-expanded-list">
-            <van-cell :title="$t('me.dataExport')" is-link @click="handleExportData" />
-            <van-cell :title="$t('me.privacyPolicy')" is-link @click="router.push({ name: 'privacy' })" />
-            <van-cell :title="$t('me.termsOfService')" is-link @click="router.push({ name: 'terms' })" />
-            <van-cell :title="$t('me.contactUs')" is-link @click="handleContactUs" />
-            <van-cell
-              :title="$t('me.deleteAccount')"
-              title-class="danger-text"
-              :border="false"
-              is-link
-              @click="handleDeleteAccount"
-            />
-          </div>
-        </div>
+        <AppAccordion v-model="aboutExpanded" :title="$t('me.about')">
+          <van-cell :title="$t('me.dataExport')" is-link @click="handleExportData" />
+          <van-cell :title="$t('me.privacyPolicy')" is-link @click="router.push({ name: 'privacy' })" />
+          <van-cell :title="$t('me.termsOfService')" is-link @click="router.push({ name: 'terms' })" />
+          <van-cell :title="$t('me.contactUs')" is-link @click="handleContactUs" />
+          <van-cell
+            :title="$t('me.deleteAccount')"
+            title-class="danger-text"
+            :border="false"
+            is-link
+            @click="handleDeleteAccount"
+          />
+        </AppAccordion>
       </section>
 
-      <!-- 7. 退出登录（统一卡片圆角与柔和危险态） -->
+      <!-- 7. 退出登录（统一设计系统 AppButton danger） -->
       <div class="logout-section">
-        <button type="button" class="logout-btn" @click="handleLogout">
+        <AppButton variant="danger" block :pill="false" @click="handleLogout">
           {{ $t('me.logout') }}
-        </button>
+        </AppButton>
       </div>
     </main>
 
@@ -733,11 +704,6 @@ const handleImportOpml = async (event) => {
 
 /* 1. Profile Hero + Stats Strip */
 .profile-hero {
-  border-radius: 24px;
-  border: 1px solid var(--readaria-border);
-  background: linear-gradient(155deg, var(--readaria-accent-soft) 0%, var(--readaria-surface) 58%);
-  box-shadow: var(--readaria-card-shadow);
-  padding: 18px;
   display: grid;
   gap: 16px;
 }
@@ -854,60 +820,6 @@ const handleImportOpml = async (event) => {
   gap: 10px;
 }
 
-.quick-tile {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 13px 12px;
-  border-radius: 20px;
-  border: 1px solid var(--readaria-border);
-  background: var(--readaria-surface);
-  box-shadow: var(--readaria-card-shadow);
-  text-align: left;
-  cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.15s ease;
-}
-
-.quick-tile:active {
-  transform: scale(0.97);
-  border-color: var(--readaria-accent);
-}
-
-.quick-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  background: var(--readaria-accent-soft);
-  display: grid;
-  place-items: center;
-  font-size: 18px;
-  flex-shrink: 0;
-}
-
-.quick-copy {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.quick-copy strong {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--readaria-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.quick-copy small {
-  font-size: 11px;
-  color: var(--readaria-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* 3. PWA install entry card */
 .install-card {
   display: flex;
@@ -982,15 +894,6 @@ const handleImportOpml = async (event) => {
   color: var(--readaria-muted);
 }
 
-.group-card {
-  overflow: hidden;
-  border-radius: 22px;
-  border: 1px solid var(--readaria-border);
-  background: var(--readaria-surface);
-  box-shadow: var(--readaria-card-shadow);
-  isolation: isolate;
-}
-
 .theme-row {
   padding: 14px 16px;
   display: grid;
@@ -1015,34 +918,6 @@ const handleImportOpml = async (event) => {
   color: var(--readaria-muted);
 }
 
-.about-toggle-btn {
-  width: 100%;
-  min-height: 50px;
-  padding: 13px 16px;
-  border: none;
-  background: transparent;
-  color: var(--readaria-ink);
-  font-size: 14px;
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-}
-
-.about-toggle-btn:active {
-  background: var(--readaria-elevated);
-}
-
-.about-toggle-icon {
-  color: var(--readaria-muted);
-  font-size: 14px;
-}
-
-.about-expanded-list {
-  border-top: 1px solid var(--readaria-border);
-}
-
 :deep(.van-cell) {
   background: var(--readaria-surface);
   color: var(--readaria-ink);
@@ -1058,60 +933,11 @@ const handleImportOpml = async (event) => {
 }
 
 .danger-text {
-  color: #e0483a !important;
-}
-
-.theme-segmented {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
-  padding: 3px;
-  border-radius: 14px;
-  background: var(--readaria-stone);
-  border: 1px solid var(--readaria-border);
-}
-
-.theme-seg-btn {
-  height: 34px;
-  border: none;
-  border-radius: 11px;
-  padding: 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  background: transparent;
-  color: var(--readaria-muted);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.theme-seg-btn.active {
-  background: var(--readaria-surface);
-  color: var(--readaria-ink);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  color: var(--readaria-danger) !important;
 }
 
 .logout-section {
   padding: 4px 0 8px;
-}
-
-.logout-btn {
-  width: 100%;
-  min-height: 48px;
-  border-radius: 22px;
-  border: 1px solid rgba(224, 72, 58, 0.34);
-  background: var(--readaria-surface);
-  color: #e0483a;
-  font-size: 15px;
-  font-weight: 600;
-  box-shadow: var(--readaria-card-shadow);
-  cursor: pointer;
-  transition: transform 0.12s ease, background 0.15s ease;
-}
-
-.logout-btn:active {
-  transform: scale(0.985);
-  background: rgba(224, 72, 58, 0.08);
 }
 
 @media (min-width: 640px) {

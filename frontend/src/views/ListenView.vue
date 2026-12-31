@@ -14,6 +14,7 @@ import { getDailyCuratedArticles } from '@/api/learning'
 import { getMorningBriefing, generateMorningBriefing, recordStudyActivity } from '@/api/omlx'
 import { activateAudioSource } from '@/composables/useAudioCoordinator'
 import { listCachedAudios, removeCachedAudio } from '@/utils/offlineAudioCache'
+import { AppCard, AppSegmented, AppButton, AppTile, AppAccordion } from '@/components/ui'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -30,9 +31,9 @@ const showPastPodcasts = ref(false)
 
 // 🌅 今日 5 分钟双人早报（三合一：中文精选 / 英文外刊 / 我的订阅）
 const morningModes = [
-  { id: 'zh_curated', icon: '🇨🇳', label: '中文精选', lang: 'zh', source: 'curated' },
-  { id: 'en_curated', icon: '🇺🇸', label: '英文外刊', lang: 'en', source: 'curated' },
-  { id: 'my_feeds', icon: '📡', label: '我的订阅', lang: 'zh', source: 'feeds' }
+  { id: 'zh_curated', value: 'zh_curated', icon: '🇨🇳', label: '中文精选', lang: 'zh', source: 'curated' },
+  { id: 'en_curated', value: 'en_curated', icon: '🇺🇸', label: '英文外刊', lang: 'en', source: 'curated' },
+  { id: 'my_feeds', value: 'my_feeds', icon: '📡', label: '我的订阅', lang: 'zh', source: 'feeds' }
 ]
 
 const initMorningMode = () => {
@@ -385,96 +386,78 @@ const onRefresh = async () => {
         </section>
 
         <!-- 2. C 位主角：今日 5 分钟双人早报（中文精选 / 英文外刊 / 我的订阅 三合一） -->
-        <section class="listen-hero morning-card">
+        <AppCard variant="hero" class="listen-hero">
           <p class="section-kicker" style="margin:0 0 10px;">🌅 今日 5 分钟双人早报</p>
 
-          <div class="mode-segmented" role="tablist" aria-label="早报来源切换">
-            <button
-              v-for="m in morningModes"
-              :key="m.id"
-              type="button"
-              role="tab"
-              :aria-selected="morningMode === m.id"
-              class="mode-seg-btn"
-              :class="{ active: morningMode === m.id }"
-              :disabled="morningLoading"
-              @click="selectMorningMode(m.id)"
-            >
-              <span>{{ m.icon }}</span>
-              <span>{{ m.label }}</span>
-            </button>
-          </div>
+          <AppSegmented
+            :model-value="morningMode"
+            :options="morningModes"
+            :disabled="morningLoading"
+            aria-label="早报来源切换"
+            class="morning-segmented"
+            @change="selectMorningMode"
+          />
 
           <h1>{{ morningHeadline }}</h1>
           <p>{{ morningSubtitle }}</p>
 
           <div class="hero-actions">
-            <van-button
-              round
-              type="primary"
+            <AppButton
+              variant="primary"
               :loading="morningLoading"
               :disabled="morningLoading"
               @click="handlePlayMorningBriefing"
             >
               {{ morningBriefing ? '▶ 立即秒播' : '✨ 生成并播放' }}
-            </van-button>
-            <van-button
-              round
-              plain
-              class="soft-button"
+            </AppButton>
+            <AppButton
+              variant="secondary"
               @click="router.push({ name: morningMode === 'my_feeds' ? 'feed-manage' : 'curated-daily' })"
             >
               {{ morningMode === 'my_feeds' ? '管理订阅' : '全部精选' }}
-            </van-button>
+            </AppButton>
           </div>
-        </section>
+        </AppCard>
 
         <!-- 3. 场景化一键连播电台（6 主题直连，点一下连听多篇） -->
-        <section class="listen-card">
+        <AppCard class="listen-card">
           <div class="card-head">
             <div>
               <p class="section-kicker">📻 一键连播电台</p>
               <h2>通勤随身听 · 点即连播</h2>
             </div>
-            <button type="button" class="text-link-btn" @click="router.push({ name: 'curated-daily' })">
+            <AppButton variant="ghost" size="sm" @click="router.push({ name: 'curated-daily' })">
               全部精选 ›
-            </button>
+            </AppButton>
           </div>
           <div class="radio-grid">
-            <button
+            <AppTile
               v-for="st in radioStations"
               :key="st.id"
-              type="button"
-              class="radio-tile"
-              :disabled="startingStationId === st.id"
+              elevated
+              :icon="st.icon"
+              :title="st.title"
+              :subtitle="curatedByTopic[st.id]?.length ? `${curatedByTopic[st.id].length} 篇连播` : st.sub"
+              :loading="startingStationId === st.id"
               @click="playRadioStation(st)"
-            >
-              <span class="radio-icon">
-                <van-loading v-if="startingStationId === st.id" size="16" color="var(--readaria-accent)" />
-                <template v-else>{{ st.icon }}</template>
-              </span>
-              <span class="radio-copy">
-                <strong>{{ st.title }}</strong>
-                <small>{{ (curatedByTopic[st.id]?.length ? `${curatedByTopic[st.id].length} 篇连播` : st.sub) }}</small>
-              </span>
-            </button>
+            />
           </div>
-        </section>
+        </AppCard>
 
         <!-- 4. 我的待听队列（空队列自动折叠为单行轻量提示） -->
-        <section class="listen-card" :class="{ 'listen-card--compact': queueStore.isEmpty }">
+        <AppCard :padding="queueStore.isEmpty ? 'compact' : 'default'" class="listen-card">
           <div class="card-head">
             <div>
               <p class="section-kicker">{{ $t('listen.yourQueue') }}</p>
               <h2 v-if="!queueStore.isEmpty">{{ $t('listen.queueSummary', { count: queueStore.length, minutes: queueMinutes }) }}</h2>
               <p v-else class="compact-empty-hint">待听队列为空 · 阅读文章时可随时「加入队列」</p>
             </div>
-            <van-button v-if="!queueStore.isEmpty" size="small" round type="primary" @click="playAll">
+            <AppButton v-if="!queueStore.isEmpty" size="sm" variant="primary" @click="playAll">
               {{ $t('listen.playAll') }}
-            </van-button>
-            <button v-else type="button" class="text-link-btn" @click="router.push({ name: 'feed' })">
+            </AppButton>
+            <AppButton v-else variant="ghost" size="sm" @click="router.push({ name: 'feed' })">
               去逛订阅 ›
-            </button>
+            </AppButton>
           </div>
 
           <div v-if="!queueStore.isEmpty" class="queue-list">
@@ -508,10 +491,10 @@ const onRefresh = async () => {
             </van-swipe-cell>
             <button class="clear-button" @click="clearQueue">{{ $t('listen.clearQueue') }}</button>
           </div>
-        </section>
+        </AppCard>
 
         <!-- 5. 本地离线音频库（地铁 / 弱网免流量秒播） -->
-        <section v-if="offlineItems.length > 0" class="listen-card">
+        <AppCard v-if="offlineItems.length > 0" class="listen-card">
           <div class="card-head">
             <div>
               <p class="section-kicker">📥 本地离线缓存</p>
@@ -529,40 +512,29 @@ const onRefresh = async () => {
               <button type="button" class="offline-del-btn" @click.stop="deleteOfflineItem(item.key)">移除</button>
             </div>
           </div>
-        </section>
+        </AppCard>
 
-        <!-- 6. 往期订阅播客归档（极简折叠条，仅在有历史播客时显示，不与早报主卡竞争） -->
-        <section
-          v-if="podcastStore.podcasts.length > 0"
-          ref="archiveSectionRef"
-          class="listen-card listen-card--compact"
-        >
-          <button
-            type="button"
-            class="archive-toggle-row"
-            :aria-expanded="showPastPodcasts"
-            @click="showPastPodcasts = !showPastPodcasts"
+        <!-- 6. 往期订阅播客归档（使用统一设计系统 AppAccordion） -->
+        <div v-if="podcastStore.podcasts.length > 0" ref="archiveSectionRef">
+          <AppAccordion
+            v-model="showPastPodcasts"
+            icon="🎧"
+            title="往期订阅播客归档"
+            :badge="podcastStore.podcasts.length"
           >
-            <span class="archive-toggle-left">
-              <span>🎧</span>
-              <span>往期订阅播客归档</span>
-              <span class="archive-badge">{{ podcastStore.podcasts.length }}</span>
-            </span>
-            <van-icon :name="showPastPodcasts ? 'arrow-up' : 'arrow-down'" class="archive-chevron" />
-          </button>
-
-          <div v-if="showPastPodcasts" class="earlier-list">
-            <div
-              v-for="podcast in podcastStore.podcasts.slice(0, 6)"
-              :key="podcast.id"
-              class="earlier-item"
-              @click="viewPodcast(podcast)"
-            >
-              <strong class="offline-title">{{ podcast.title }}</strong>
-              <span>{{ formatDate(podcast.created_at) }}</span>
+            <div class="earlier-list archive-list">
+              <div
+                v-for="podcast in podcastStore.podcasts.slice(0, 6)"
+                :key="podcast.id"
+                class="earlier-item"
+                @click="viewPodcast(podcast)"
+              >
+                <strong class="offline-title">{{ podcast.title }}</strong>
+                <span>{{ formatDate(podcast.created_at) }}</span>
+              </div>
             </div>
-          </div>
-        </section>
+          </AppAccordion>
+        </div>
       </main>
     </van-pull-refresh>
   </div>
@@ -642,59 +614,13 @@ const onRefresh = async () => {
   flex-shrink: 0;
 }
 
-.listen-hero,
-.listen-card {
-  border: 1px solid var(--readaria-border);
-  border-radius: 22px;
-  background: var(--readaria-surface);
-  box-shadow: var(--readaria-card-shadow);
-  padding: 16px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.listen-card--compact {
-  padding: 12px 16px;
-}
-
-.morning-card {
-  background: linear-gradient(155deg, var(--readaria-accent-soft) 0%, var(--readaria-surface) 58%);
-}
-
-.mode-segmented {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
-  padding: 3px;
-  border-radius: 14px;
-  background: var(--readaria-stone);
-  border: 1px solid var(--readaria-border);
+.morning-segmented {
   margin-bottom: 14px;
 }
 
-.mode-seg-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  height: 34px;
-  padding: 0 4px;
-  border: none;
-  border-radius: 11px;
-  background: transparent;
-  color: var(--readaria-muted);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  min-width: 0;
-  cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.mode-seg-btn.active {
-  background: var(--readaria-surface);
-  color: var(--readaria-ink);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+.archive-list {
+  margin-top: 0;
+  padding: 4px 16px 10px;
 }
 
 .section-kicker {

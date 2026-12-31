@@ -1,0 +1,53 @@
+/* ==========================================================================
+   Readaria Design System — Global Tokens (L1 Color + L2 Geometry & Rhythm)
+   Warm Paper (Light) & Warm Night (Dark) Editorial Language
+   ========================================================================== */
+
+:root {
+  /* Radius Scale */
+  --radius-xs: 10px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 26px;
+  --radius-pill: 999px;
+
+  /* Spacing & Layout Rhythm */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --page-max-width: 780px;
+  --page-max-width-wide: 860px;
+
+  /* Touch Targets */
+  --touch-sm: 36px;
+  --touch-md: 44px;
+  --touch-lg: 48px;
+
+  /* Semantic Status Colors (Warm Editorial Palette) */
+  --readaria-success: #2a7f62;
+  --readaria-success-soft: rgba(42, 127, 98, 0.12);
+  --readaria-warning: #c87b22;
+  --readaria-warning-soft: rgba(200, 123, 34, 0.14);
+  --readaria-danger: #c83e32;
+  --readaria-danger-soft: rgba(200, 62, 50, 0.1);
+  --readaria-danger-border: rgba(200, 62, 50, 0.3);
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 140ms;
+  --duration-normal: 220ms;
+}
+
+html[data-theme="dark"] {
+  --readaria-success: #45b38c;
+  --readaria-success-soft: rgba(69, 179, 140, 0.16);
+  --readaria-warning: #e69d45;
+  --readaria-warning-soft: rgba(230, 157, 69, 0.16);
+  --readaria-danger: #ef6457;
+  --readaria-danger-soft: rgba(239, 100, 87, 0.14);
+  --readaria-danger-border: rgba(239, 100, 87, 0.34);
+}
