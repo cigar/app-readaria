@@ -187,7 +187,7 @@ _DECIMAL_DOT_RE = re.compile(r"\.(?=\d)")
 # 分段算法版本：split_sentences 等文本分段逻辑变更时递增。
 # 缓存 key 经由 build_cache_key 单点生成，使所有 provider 经稳定播放路径
 # 生成的旧音频整体失效（provider 自身的 model 版本无法覆盖共享分段逻辑的修复）。
-SEGMENT_ALGO_VERSION = "segv2"
+SEGMENT_ALGO_VERSION = "segv3"
 
 
 def split_sentences(text: str) -> List[str]:
@@ -237,8 +237,8 @@ class StableTtsPlaybackManager:
             getattr(settings, "tts_segment_generation_concurrency", 3)
         )
         self.segment_timeout_seconds = max(
-            0.1,
-            float(getattr(settings, "tts_segment_generation_timeout_seconds", 45) or 45)
+            60.0,
+            float(getattr(settings, "tts_segment_generation_timeout_seconds", 60) or 60)
         )
 
     @property
@@ -355,8 +355,19 @@ class StableTtsPlaybackManager:
         if not units:
             return [clean_text]
 
-        targets = [self.segment_target_first, 420, 420]
-        default_target = 700
+        is_zh = len(re.findall(r"[\u4e00-\u9fff]", clean_text[:600])) >= 8
+        if is_zh:
+            # 中文单字信息密度约为英文的 3~4 倍：采用轻分段（100 -> 180 -> 200 -> 220 字）
+            # 每段约 30~50 秒音频，单次 Qwen3-TTS 5~10 秒即可出片，长文可无限持续无缝播放
+            targets = [100, 180, 200]
+            default_target = 220
+            joiner = ""
+            min_first_chars = 50
+        else:
+            targets = [self.segment_target_first, 420, 420]
+            default_target = 700
+            joiner = " "
+            min_first_chars = max(80, int(self.first_playable_min_seconds / 0.21))
 
         segments: List[str] = []
         current_units: List[str] = []
@@ -368,12 +379,10 @@ class StableTtsPlaybackManager:
 
         def flush() -> None:
             if current_units:
-                segment_text = " ".join(current_units).strip()
+                segment_text = joiner.join(current_units).strip()
                 if segment_text:
                     segments.append(segment_text)
                 current_units.clear()
-
-        min_first_chars = max(80, int(self.first_playable_min_seconds / 0.21))
 
         for unit in units:
             if len(unit) > max_chars:
@@ -387,9 +396,9 @@ class StableTtsPlaybackManager:
                     start += chunk_size
                 continue
 
-            candidate = " ".join(current_units + [unit]).strip()
+            candidate = joiner.join(current_units + [unit]).strip()
             if current_units and len(candidate) > current_target():
-                current_text = " ".join(current_units).strip()
+                current_text = joiner.join(current_units).strip()
                 if len(segments) == 0 and len(current_text) < min_first_chars:
                     pass
                 else:

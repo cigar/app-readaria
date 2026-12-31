@@ -1,5 +1,6 @@
 """Cloudflare Workers AI free-tier TTS service (@cf/deepgram/aura-2-en)."""
 
+import asyncio
 import hashlib
 import logging
 import re
@@ -60,6 +61,22 @@ _OMLX_CIGA_TTS_VOICE_MAP = {
     "apollo": "aiden",
     "athena": "vivian",
     "asteria": "serena",
+}
+
+_OMLX_CIGA_TTS_ZH_VOICE_MAP = {
+    "orion": "uncle_fu",
+    "luna": "serena",
+    "apollo": "ryan",
+    "athena": "vivian",
+    "asteria": "serena",
+}
+
+_EDGE_FALLBACK_ZH_VOICE_MAP = {
+    "orion": "zh-CN-YunxiNeural",
+    "luna": "zh-CN-XiaoxiaoNeural",
+    "apollo": "zh-CN-YunjianNeural",
+    "athena": "zh-CN-XiaoyiNeural",
+    "asteria": "zh-CN-XiaoxiaoNeural",
 }
 
 
@@ -200,6 +217,7 @@ class CloudflareSpeechService(SpeechService):
         self.default_speaker = getattr(settings, "cloudflare_tts_speaker", "luna")
         self._cf_quota_exhausted_until = 0.0
         self._kokoro_unavailable_until = 0.0
+        self._ciga_tts_sem = asyncio.Semaphore(1)
 
         if self.worker_url:
             self.endpoint = self.worker_url
@@ -342,7 +360,7 @@ class CloudflareSpeechService(SpeechService):
         lang: Optional[str] = None,
     ) -> Optional[bytes]:
         if lang and lang.startswith("zh"):
-            ciga_voice = "uncle_fu" if speaker in ("orion", "apollo") else "serena"
+            ciga_voice = _OMLX_CIGA_TTS_ZH_VOICE_MAP.get(speaker, "serena")
         else:
             ciga_voice = _OMLX_CIGA_TTS_VOICE_MAP.get(speaker, "serena")
 
@@ -351,25 +369,28 @@ class CloudflareSpeechService(SpeechService):
             "Authorization": f"Bearer {self.omlx_api_key}",
             "Content-Type": "application/json",
         }
-        timeout = httpx.Timeout(connect=4.0, read=45.0, write=15.0, pool=5.0)
+        # 22s per-chunk read timeout ensures fast automatic fallback to edge-tts
+        # well inside the 60s segment budget so long articles never stall or fail.
+        timeout = httpx.Timeout(connect=3.0, read=22.0, write=10.0, pool=5.0)
         audio_parts: List[bytes] = []
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                for chunk in chunks:
-                    payload = {
-                        "model": "ciga-tts",
-                        "input": chunk,
-                        "voice": ciga_voice,
-                        "response_format": "mp3",
-                    }
-                    resp = await client.post(endpoint, json=payload, headers=headers)
-                    if resp.status_code != 200 or len(resp.content) < 300:
-                        logger.warning("Mac Mini ciga-tts returned HTTP %s, falling back", resp.status_code)
-                        return None
-                    audio_parts.append(resp.content)
+            async with self._ciga_tts_sem:
+                async with httpx.AsyncClient(timeout=timeout) as client:
+                    for chunk in chunks:
+                        payload = {
+                            "model": "ciga-tts",
+                            "input": chunk,
+                            "voice": ciga_voice,
+                            "response_format": "mp3",
+                        }
+                        resp = await client.post(endpoint, json=payload, headers=headers)
+                        if resp.status_code != 200 or len(resp.content) < 300:
+                            logger.warning("Mac Mini ciga-tts returned HTTP %s, falling back", resp.status_code)
+                            return None
+                        audio_parts.append(resp.content)
             return b"".join(audio_parts)
         except Exception as exc:
-            logger.warning("Mac Mini ciga-tts unreachable (%s), falling back to Cloudflare/edge-tts", exc)
+            logger.warning("Mac Mini ciga-tts unreachable/slow (%s), falling back to edge-tts", exc)
             return None
 
     async def _synthesize_edge_fallback(
@@ -381,7 +402,7 @@ class CloudflareSpeechService(SpeechService):
         import edge_tts
 
         if lang and lang.startswith("zh"):
-            edge_voice = "zh-CN-YunxiNeural" if speaker in ("orion", "apollo") else "zh-CN-XiaoxiaoNeural"
+            edge_voice = _EDGE_FALLBACK_ZH_VOICE_MAP.get(speaker, "zh-CN-XiaoxiaoNeural")
         else:
             edge_voice = _EDGE_FALLBACK_VOICE_MAP.get(speaker, "en-US-JennyNeural")
 
