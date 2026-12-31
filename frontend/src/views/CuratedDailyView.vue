@@ -298,128 +298,6 @@
         </div>
       </div>
     </van-popup>
-
-    <!-- NotebookLM 风格双人播客弹窗（收起后自动后台继续播放） -->
-    <van-popup
-      v-model:show="dialogueStore.isSheetOpen"
-      :position="isMobile ? 'bottom' : 'center'"
-      round
-      safe-area-inset-bottom
-      :class="isMobile ? '' : 'responsive-center-popup'"
-    >
-      <div class="dialogue-sheet">
-        <div v-if="isMobile" class="sheet-handle"></div>
-        <div class="sheet-header">
-          <h3>🎙️ {{ dialogueStore.activeDialogue?.podcast_title || 'NotebookLM 双人播客' }}</h3>
-          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-            <button
-              v-if="lastDialogueArticle"
-              type="button"
-              class="dlg-ctrl-btn"
-              :disabled="dialogueStore.isPreparingScript"
-              @click="toggleDialogueLang"
-            >
-              {{ (dialogueStore.activeDialogue?.lang || 'en') === 'zh' ? '切英文' : '切中文' }}
-            </button>
-            <van-icon name="cross" size="18" @click="dialogueStore.isSheetOpen = false" />
-          </div>
-        </div>
-        <div v-if="dialogueStore.isPreparingScript" class="dialogue-loading-state">
-          <van-loading size="28" color="var(--readaria-accent)" />
-          <p>Jack &amp; Rose 正在为你准备双人播客对话...</p>
-        </div>
-        <div v-else-if="dialogueStore.activeDialogue" class="dialogue-body">
-          <!-- 原生级播控栏（上一轮 / -5s / 播放暂停 / 下一轮 / 倍速 / 后台播） -->
-          <div class="dialogue-controls-bar">
-            <button type="button" class="dlg-ctrl-btn" aria-label="上一句" @click="dialogueStore.stepTurn(-1)">⏮</button>
-            <button type="button" class="dlg-ctrl-btn" @click="dialogueStore.seekRelative(-5)">-5s</button>
-            <button
-              type="button"
-              class="dlg-ctrl-play"
-              :disabled="dialogueStore.isLoading"
-              @click="dialogueStore.togglePlayPause()"
-            >
-              <van-loading v-if="dialogueStore.isLoading" size="16" color="#fbf7f0" />
-              <span v-else>{{ dialogueStore.isPlaying ? '暂停' : '播放' }}</span>
-            </button>
-            <button type="button" class="dlg-ctrl-btn" aria-label="下一句" @click="dialogueStore.stepTurn(1)">⏭</button>
-            <button type="button" class="dlg-ctrl-btn" @click="dialogueStore.cycleSpeed()">
-              {{ dialogueStore.playbackRate }}x
-            </button>
-            <button
-              v-if="dialogueStore.activeDialogue?.audio_url"
-              type="button"
-              class="dlg-ctrl-btn"
-              :disabled="dialogueStore.isCachingOffline"
-              @click="handleToggleOfflineDialogue"
-            >
-              {{ dialogueStore.isCachingOffline ? '缓存中' : (dialogueStore.offlineCachedFlag ? '✓ 已离线' : '离线') }}
-            </button>
-            <button type="button" class="dlg-ctrl-btn" @click="dialogueStore.isSheetOpen = false">
-              后台
-            </button>
-          </div>
-          <div class="dlg-slider-wrap">
-            <van-slider
-              :model-value="dialogueStore.progress"
-              :min="0"
-              :max="100"
-              bar-height="4px"
-              button-size="14px"
-              active-color="#c75b39"
-              inactive-color="rgba(23, 33, 48, 0.14)"
-              @change="(val) => dialogueStore.seekToPercent(val)"
-            />
-          </div>
-          <p class="dialogue-hint">
-            {{ dialogueStore.isTurnStreaming ? '⚡ 2 秒流式边合成边播 · 点任意对话可立即跳播' : '点任意对话可立即跳播 · 收起弹窗可后台边听边逛' }}
-          </p>
-          <div class="dialogue-turns">
-            <div
-              v-for="turn in dialogueStore.activeDialogue.turns"
-              :key="turn.index"
-              :id="`dlg-turn-${turn.index}`"
-              class="dialogue-turn"
-              :class="[turn.speaker, { 'is-speaking': dialogueStore.activeTurnIndex === turn.index }]"
-              @click="dialogueStore.seekToTurn(turn)"
-            >
-              <div class="turn-head">
-                <span class="turn-speaker">{{ turn.speaker === 'jack' ? 'Jack' : 'Rose' }}</span>
-                <span v-if="dialogueStore.activeTurnIndex === turn.index" class="turn-live">正在朗读</span>
-              </div>
-              <p class="turn-en">{{ turn.text }}</p>
-              <p v-if="turn.translation_zh" class="turn-zh">{{ turn.translation_zh }}</p>
-            </div>
-          </div>
-
-          <!-- 暂停向主播提问 -->
-          <div class="dialogue-qa-box">
-            <div class="dialogue-qa-row">
-              <input
-                v-model="dialogueQuestion"
-                type="text"
-                class="dialogue-qa-input"
-                placeholder="听不懂随时问主播（如：这句话里的短语什么意思？）"
-                @focus="pauseDialogueForQuestion"
-                @keyup.enter="submitDialogueQuestion"
-              />
-              <button
-                type="button"
-                class="dialogue-qa-btn"
-                :disabled="askingDialogue || !dialogueQuestion.trim()"
-                @click="submitDialogueQuestion"
-              >
-                {{ askingDialogue ? '思考中...' : '问主播' }}
-              </button>
-            </div>
-            <div v-if="dialogueAnswer" class="dialogue-qa-answer">
-              <p class="qa-text"><strong>Rose：</strong>{{ dialogueAnswer.answer_zh }}</p>
-              <p v-if="dialogueAnswer.key_takeaway" class="qa-tip">💡 {{ dialogueAnswer.key_takeaway }}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </van-popup>
   </div>
 </template>
 
@@ -653,6 +531,8 @@ async function handleOpenDialogue(article, explicitLang = null) {
       ...(explicitLang ? { lang: explicitLang } : {})
     })
     const dialogue = res?.data || res
+    dialogue.source_article_id = article.id
+    dialogue.source_title = article.title
     dialogueStore.isPreparingScript = false
     recordStudyActivity('listen', 1).catch(() => {})
     await dialogueStore.startDialogue(dialogue, true)

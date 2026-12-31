@@ -12,6 +12,7 @@ import { useBreakpoint } from '@/composables/useBreakpoint'
 import { useThemeMode } from '@/composables/useThemeMode'
 import DesktopShell from '@/layouts/DesktopShell.vue'
 import UnifiedFloatingPlayer from '@/components/UnifiedFloatingPlayer.vue'
+import DialoguePodcastSheet from '@/components/DialoguePodcastSheet.vue'
 import CookieConsent from '@/components/CookieConsent.vue'
 import PwaInstallBanner from '@/components/PwaInstallBanner.vue'
 import PwaIosInstallGuide from '@/components/PwaIosInstallGuide.vue'
@@ -135,6 +136,9 @@ onMounted(async () => {
         {{ $t('player.ttsQuotaExhaustedFallbackMessage') }}
       </div>
     </van-dialog>
+
+    <!-- 全局双人播客面板（任意页面点击早报或底部悬浮条均可展开） -->
+    <DialoguePodcastSheet />
 
     <!-- Cookie 同意横幅 -->
     <CookieConsent />

@@ -186,20 +186,23 @@ async function deleteOfflineItem(key) {
   showToast('已删除本地离线缓存')
 }
 
-// ===== 继续收听 & 队列 & 历史播客 =====
-const hasActiveSession = computed(() => Boolean(playerStore.currentArticle || dialogueStore.activeDialogue))
-const activeSessionTitle = computed(() => {
-  if (dialogueStore.isActive && dialogueStore.activeDialogue) {
-    return dialogueStore.activeDialogue.podcast_title || '双人播客'
-  }
-  return playerStore.currentArticle?.title || ''
-})
-const activeSessionSub = computed(() => {
-  if (dialogueStore.isActive && dialogueStore.activeDialogue) {
-    return dialogueStore.isPlaying ? '双人播客播放中 · 点击展开' : '双人播客已暂停 · 点击继续'
-  }
-  return t('listen.elapsedLabel', { time: formatDuration(Math.floor(playerStore.currentTime)) })
-})
+// ===== 冷启动恢复继续收听（仅在底部悬浮播放条尚未显示时出现，避免同屏双入口） =====
+const isFloatingBarActive = computed(() =>
+  Boolean(
+    dialogueStore.isActive ||
+    playerStore.isPlaying ||
+    playerStore.isPaused ||
+    playerStore.isLoadingAudio ||
+    playerStore.isActivatingFallback
+  )
+)
+const showColdResumeBanner = computed(() => Boolean(playerStore.currentArticle) && !isFloatingBarActive.value)
+const showPersonalRssPodcasts = computed(() => feedStore.feeds.length > 0 || podcastStore.podcasts.length > 0)
+
+const activeSessionTitle = computed(() => playerStore.currentArticle?.title || '')
+const activeSessionSub = computed(() =>
+  t('listen.elapsedLabel', { time: formatDuration(Math.floor(playerStore.currentTime)) })
+)
 
 const resumeActiveSession = async () => {
   if (dialogueStore.isActive && dialogueStore.activeDialogue) {
@@ -361,8 +364,8 @@ const onRefresh = async () => {
 
     <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
       <main class="listen-content">
-        <!-- 1. 紧凑继续收听条（仅存在活跃会话时展示，彻底告别空态灰按钮） -->
-        <section v-if="hasActiveSession" class="resume-banner" @click="resumeActiveSession">
+        <!-- 1. 冷启动继续收听条（仅在未显示底部悬浮条时出现，避免同屏双播放入口） -->
+        <section v-if="showColdResumeBanner" class="resume-banner" @click="resumeActiveSession">
           <div class="resume-dot">▶</div>
           <div class="resume-info">
             <span class="resume-kicker">继续收听</span>
@@ -509,12 +512,12 @@ const onRefresh = async () => {
           </div>
         </section>
 
-        <!-- 6. 个人 RSS 汇总播客 & 往期回顾 -->
-        <section ref="podcastSectionRef" class="listen-card listen-card--accent">
+        <!-- 6. 个人 RSS 订阅播客（仅当用户有 RSS 订阅或往期播客时展示，降级为次级卡片不与早报打架） -->
+        <section v-if="showPersonalRssPodcasts" ref="podcastSectionRef" class="listen-card">
           <div class="card-head">
             <div>
-              <p class="section-kicker">{{ $t('listen.todaysRecap') }}</p>
-              <h2>{{ $t('listen.recapHeadline') }}</h2>
+              <p class="section-kicker">我的 RSS 订阅播客</p>
+              <h2>按个人订阅源生成的每日回顾</h2>
             </div>
           </div>
 
