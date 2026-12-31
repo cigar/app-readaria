@@ -55,6 +55,17 @@ export async function getCachedAudioObjectUrl(key) {
   }
 }
 
+export function listCachedAudios() {
+  const idx = readIndex()
+  return Object.entries(idx)
+    .map(([key, meta]) => ({
+      key,
+      title: meta?.title || key,
+      cachedAt: meta?.cachedAt || 0
+    }))
+    .sort((a, b) => b.cachedAt - a.cachedAt)
+}
+
 export async function removeCachedAudio(key) {
   if (!isOfflineCacheSupported() || !key) return
   try {

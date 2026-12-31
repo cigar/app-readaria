@@ -7,8 +7,13 @@ import { showToast, showConfirmDialog } from 'vant'
 import { useQueueStore } from '@/stores/queueStore'
 import { usePodcastStore } from '@/stores/podcastStore'
 import { usePlayerStore } from '@/stores/playerStore'
+import { useDialoguePlayerStore } from '@/stores/dialoguePlayerStore'
 import { useFeedStore } from '@/stores/feedStore'
 import { resolveSourceName } from '@/utils/sourceName'
+import { getDailyCuratedArticles } from '@/api/learning'
+import { getMorningBriefing, generateMorningBriefing, recordStudyActivity } from '@/api/omlx'
+import { activateAudioSource } from '@/composables/useAudioCoordinator'
+import { listCachedAudios, removeCachedAudio } from '@/utils/offlineAudioCache'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -16,6 +21,7 @@ const route = useRoute()
 const queueStore = useQueueStore()
 const podcastStore = usePodcastStore()
 const playerStore = usePlayerStore()
+const dialogueStore = useDialoguePlayerStore()
 const feedStore = useFeedStore()
 
 const podcastLoading = ref(false)
@@ -23,29 +29,195 @@ const generating = ref(false)
 const refreshing = ref(false)
 const podcastSectionRef = ref(null)
 
+// 🌅 今日 5 分钟双人早报（C 位秒播）
+const morningLang = ref(localStorage.getItem('readaria_morning_lang') || 'zh')
+const morningBriefing = ref(null)
+const morningLoading = ref(false)
+
+// 📻 一键连播电台（6 主题直连）
+const radioStations = [
+  { id: 'china', icon: '🇨🇳', title: '中文精选', sub: '少数派 · 阮一峰 · 36氪' },
+  { id: 'tech', icon: '💻', title: '科技前沿', sub: 'Ars · Verge · TC' },
+  { id: 'finance', icon: '📈', title: '全球财经', sub: 'CNBC · Yahoo · Investing' },
+  { id: 'sports', icon: '⚽', title: '体育热点', sub: 'Sky · CBS Sports' },
+  { id: 'lifestyle', icon: '🌿', title: '数字生活', sub: 'Lifehacker · NPR' },
+  { id: 'travel', icon: '✈️', title: '旅行探索', sub: 'Nomadic · Traveler' }
+]
+const curatedByTopic = ref({})
+const startingStationId = ref(null)
+
+// 📥 本地离线缓存清单
+const offlineItems = ref([])
+
+function refreshOfflineList() {
+  offlineItems.value = listCachedAudios()
+}
+
+async function loadMorningBriefing() {
+  try {
+    const res = await getMorningBriefing(null, morningLang.value)
+    const data = res?.data || res
+    morningBriefing.value = data?.ready && data?.briefing ? data.briefing : null
+  } catch {
+    morningBriefing.value = null
+  }
+}
+
+async function loadCuratedRadio() {
+  try {
+    const res = await getDailyCuratedArticles()
+    const data = res?.data || res
+    curatedByTopic.value = data?.articles_by_topic || {}
+  } catch {}
+}
+
 onMounted(async () => {
+  refreshOfflineList()
   podcastLoading.value = true
   try {
-    await podcastStore.fetchPodcasts()
-  } catch (_) {}
-  finally {
+    await Promise.all([
+      podcastStore.fetchPodcasts().catch(() => {}),
+      loadMorningBriefing(),
+      loadCuratedRadio(),
+      feedStore.feeds.length === 0 ? feedStore.fetchFeeds().catch(() => {}) : Promise.resolve()
+    ])
+  } finally {
     podcastLoading.value = false
-  }
-
-  if (feedStore.feeds.length === 0) {
-    try { await feedStore.fetchFeeds() } catch (_) {}
   }
 
   if (route.query.scrollTo === 'podcast') {
     nextTick(() => {
-      if (podcastSectionRef.value) {
-        podcastSectionRef.value.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      }
-      // Clean up the query param so refresh doesn't scroll again
+      podcastSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       router.replace({ query: {} })
     })
   }
 })
+
+async function toggleMorningLang() {
+  morningLang.value = morningLang.value === 'zh' ? 'en' : 'zh'
+  localStorage.setItem('readaria_morning_lang', morningLang.value)
+  morningBriefing.value = null
+  await loadMorningBriefing()
+}
+
+async function handlePlayMorningBriefing() {
+  dialogueStore.primeAudioGesture()
+  activateAudioSource('dialogue')
+  if (morningBriefing.value) {
+    recordStudyActivity('listen', 1).catch(() => {})
+    await dialogueStore.startDialogue(morningBriefing.value, true)
+    refreshOfflineList()
+    return
+  }
+  morningLoading.value = true
+  dialogueStore.isPreparingScript = true
+  dialogueStore.isSheetOpen = true
+  try {
+    const res = await generateMorningBriefing(null, morningLang.value)
+    const data = res?.data || res
+    dialogueStore.isPreparingScript = false
+    if (data?.briefing) {
+      morningBriefing.value = data.briefing
+      recordStudyActivity('listen', 1).catch(() => {})
+      await dialogueStore.startDialogue(data.briefing, true)
+      refreshOfflineList()
+    }
+  } catch (err) {
+    dialogueStore.isPreparingScript = false
+    dialogueStore.isSheetOpen = false
+    showToast(err?.response?.data?.detail || '每日早报生成失败，请稍后重试')
+  } finally {
+    morningLoading.value = false
+  }
+}
+
+async function playRadioStation(station) {
+  if (startingStationId.value) return
+  startingStationId.value = station.id
+  try {
+    let list = curatedByTopic.value[station.id] || []
+    if (!list.length) {
+      const res = await getDailyCuratedArticles({ topic: station.id })
+      const data = res?.data || res
+      list = data?.articles_by_topic?.[station.id] || []
+      if (list.length) curatedByTopic.value[station.id] = list
+    }
+    if (!list.length) {
+      showToast(`${station.title} 今日精选准备中，前往精选页刷新`)
+      router.push({ name: 'curated-daily' })
+      return
+    }
+    activateAudioSource('article')
+    playerStore.setPlayMode('sequential')
+    const normalized = list.map((a) => ({
+      id: a.id,
+      title: a.title,
+      url: a.url,
+      summary: a.summary || '',
+      content: a.content || a.summary || '',
+      source: a.source || station.title,
+      published_at: a.published_at
+    }))
+    recordStudyActivity('listen', 1).catch(() => {})
+    await playerStore.playFromList(normalized, 0)
+    router.push({ name: 'player' })
+  } catch {
+    showToast('启动连播失败，请稍后重试')
+  } finally {
+    startingStationId.value = null
+  }
+}
+
+async function playOfflineItem(item) {
+  dialogueStore.primeAudioGesture()
+  activateAudioSource('dialogue')
+  await dialogueStore.startDialogue({
+    cache_key: item.key,
+    podcast_title: item.title,
+    audio_url: `/api/v1/omlx/dialogue-audio/${item.key}`,
+    turns: []
+  }, false)
+  showToast(`正在离线播放：${item.title}`)
+}
+
+async function deleteOfflineItem(key) {
+  await removeCachedAudio(key)
+  refreshOfflineList()
+  showToast('已删除本地离线缓存')
+}
+
+// ===== 继续收听 & 队列 & 历史播客 =====
+const hasActiveSession = computed(() => Boolean(playerStore.currentArticle || dialogueStore.activeDialogue))
+const activeSessionTitle = computed(() => {
+  if (dialogueStore.isActive && dialogueStore.activeDialogue) {
+    return dialogueStore.activeDialogue.podcast_title || '双人播客'
+  }
+  return playerStore.currentArticle?.title || ''
+})
+const activeSessionSub = computed(() => {
+  if (dialogueStore.isActive && dialogueStore.activeDialogue) {
+    return dialogueStore.isPlaying ? '双人播客播放中 · 点击展开' : '双人播客已暂停 · 点击继续'
+  }
+  return t('listen.elapsedLabel', { time: formatDuration(Math.floor(playerStore.currentTime)) })
+})
+
+const resumeActiveSession = async () => {
+  if (dialogueStore.isActive && dialogueStore.activeDialogue) {
+    dialogueStore.isSheetOpen = true
+    if (!dialogueStore.isPlaying) dialogueStore.resume()
+    return
+  }
+  if (playerStore.currentArticle && !playerStore.isPlaying && !playerStore.isPaused) {
+    await playerStore.playArticle(playerStore.currentArticle)
+    if (!playerStore.isPlaying && !playerStore.isPaused && !playerStore.isLoadingAudio) {
+      showToast(t('player.resumeFailed'))
+      return
+    }
+  } else if (playerStore.isPaused) {
+    playerStore.togglePlayPause()
+  }
+  router.push({ name: 'player' })
+}
 
 const queueMinutes = computed(() => Math.max(1, queueStore.length * 5))
 const latestPodcast = computed(() => podcastStore.latestPodcast)
@@ -59,13 +231,10 @@ const podcastActionLabel = computed(() => {
   return latestPodcast.value ? t('podcast.generate') : t('podcast.generateFirst')
 })
 
-const playAll = () => {
-  queueStore.playAll()
-}
+const playAll = () => queueStore.playAll()
 
 const openArticle = (article) => {
   if (!article?.url) return
-  // 与 FeedView 保持一致：sessionStorage 备份 + state 传递，路由参数为 URL 编码后的文章地址
   try {
     sessionStorage.setItem(`article_${encodeURIComponent(article.url)}`, JSON.stringify(article))
   } catch (_) {}
@@ -88,7 +257,6 @@ const openArticle = (article) => {
 }
 
 const onQueuePlayButton = (article, index) => {
-  // 正在播放的条目：按钮切换播放/暂停；其余条目：从该条开始播放整个队列
   if (isQueueItemPlaying(article)) {
     playerStore.togglePlayPause()
     return
@@ -96,9 +264,7 @@ const onQueuePlayButton = (article, index) => {
   playerStore.playFromList([...queueStore.queue], index)
 }
 
-const removeQueueItem = (index) => {
-  queueStore.removeFromQueue(index)
-}
+const removeQueueItem = (index) => queueStore.removeFromQueue(index)
 
 const clearQueue = async () => {
   try {
@@ -116,78 +282,45 @@ const isQueueItemPlaying = (article) => {
   return playerStore.currentArticle.url === article.url
 }
 
-const resumePlayback = async () => {
-  if (playerStore.currentArticle && !playerStore.isPlaying && !playerStore.isPaused) {
-    await playerStore.playArticle(playerStore.currentArticle)
-    // 如果 playArticle 失败（内容获取失败、离线等），所有状态仍为 false
-    if (!playerStore.isPlaying && !playerStore.isPaused && !playerStore.isLoadingAudio) {
-      showToast(t('player.resumeFailed'))
-      return
-    }
-  } else if (playerStore.isPaused) {
-    playerStore.togglePlayPause()
-  }
-  router.push({ name: 'player' })
-}
-
 const onGenerate = async () => {
   if (generating.value) return
   generating.value = true
   try {
     const result = await podcastStore.generatePodcast()
-    if (result.status === 'completed') {
-      showToast(t('podcast.alreadyGenerated'))
-    } else if (result.status === 'pending' || result.status === 'generating') {
-      showToast(t('podcast.generateInProgress'))
-    } else {
-      showToast(t('podcast.generateStarted'))
-    }
+    if (result.status === 'completed') showToast(t('podcast.alreadyGenerated'))
+    else if (result.status === 'pending' || result.status === 'generating') showToast(t('podcast.generateInProgress'))
+    else showToast(t('podcast.generateStarted'))
   } catch (error) {
     const detail = error.response?.data?.detail
-    const message = (typeof detail === 'string' ? detail : null)
-      || error.response?.data?.message
-      || error.detail
-      || t('podcast.generateFailed')
-    showToast(message)
+    showToast((typeof detail === 'string' ? detail : null) || error.response?.data?.message || t('podcast.generateFailed'))
   } finally {
     generating.value = false
   }
 }
 
 const onPodcastAction = () => {
-  if (podcastStore.isTodayPodcastCompleted && todayPodcast.value) {
-    viewPodcast(todayPodcast.value, true)
-  } else if (podcastStore.isTodayPodcastInProgress) {
-    showToast(t('podcast.generateInProgress'))
-  } else {
-    onGenerate()
-  }
+  if (podcastStore.isTodayPodcastCompleted && todayPodcast.value) viewPodcast(todayPodcast.value, true)
+  else if (podcastStore.isTodayPodcastInProgress) showToast(t('podcast.generateInProgress'))
+  else onGenerate()
 }
 
 const viewPodcast = (podcast, autoPlay = false) => {
   if (podcast.generation_status === 'completed') {
-    router.push({
-      name: 'podcast-detail',
-      params: { id: podcast.id },
-      state: { autoPlay }
-    })
+    router.push({ name: 'podcast-detail', params: { id: podcast.id }, state: { autoPlay } })
   } else {
     showToast(t('podcast.statusToast', { status: getStatusText(podcast.generation_status) }))
   }
 }
 
-const getStatusText = (status) => {
-  const statusMap = {
-    pending: t('podcast.pending'),
-    generating: t('podcast.processing'),
-    completed: t('podcast.completed'),
-    failed: t('podcast.failed')
-  }
-  return statusMap[status] || status
-}
+const getStatusText = (status) => ({
+  pending: t('podcast.pending'),
+  generating: t('podcast.processing'),
+  completed: t('podcast.completed'),
+  failed: t('podcast.failed')
+}[status] || status)
 
 const formatDuration = (seconds) => {
-  if (!seconds) return t('common.unknown')
+  if (!seconds) return '0:00'
   const minutes = Math.floor(seconds / 60)
   const secs = seconds % 60
   return `${minutes}:${secs.toString().padStart(2, '0')}`
@@ -196,27 +329,27 @@ const formatDuration = (seconds) => {
 const formatDate = (dateString) => {
   if (!dateString) return t('common.unknown')
   const date = new Date(dateString)
-  const now = new Date()
-  const diff = now - date
-  const days = Math.floor(diff / (1000 * 60 * 60 * 24))
+  const diff = Date.now() - date.getTime()
+  const days = Math.floor(diff / 86400000)
   if (days === 0) return t('common.today')
   if (days === 1) return t('common.yesterday')
   if (days < 7) return t('common.daysAgo', { n: days })
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-const getSourceName = (sourceUrl) => {
-  if (!sourceUrl) return ''
-  return resolveSourceName(feedStore.feeds, sourceUrl) || ''
-}
+const getSourceName = (sourceUrl) => (sourceUrl ? resolveSourceName(feedStore.feeds, sourceUrl) || '' : '')
 
 const onRefresh = async () => {
   refreshing.value = true
   try {
-    await podcastStore.fetchPodcasts()
+    refreshOfflineList()
+    await Promise.all([
+      podcastStore.fetchPodcasts().catch(() => {}),
+      loadMorningBriefing(),
+      loadCuratedRadio()
+    ])
     showToast(t('common.refreshSuccess'))
-  } catch (_) {}
-  finally {
+  } finally {
     refreshing.value = false
   }
 }
@@ -228,50 +361,102 @@ const onRefresh = async () => {
 
     <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
       <main class="listen-content">
-        <section class="listen-hero">
-          <p class="section-kicker">{{ $t('listen.continueKicker') }}</p>
-          <h1>{{ playerStore.currentArticle?.title || $t('listen.readyHeadline') }}</h1>
+        <!-- 1. 紧凑继续收听条（仅存在活跃会话时展示，彻底告别空态灰按钮） -->
+        <section v-if="hasActiveSession" class="resume-banner" @click="resumeActiveSession">
+          <div class="resume-dot">▶</div>
+          <div class="resume-info">
+            <span class="resume-kicker">继续收听</span>
+            <strong class="resume-title">{{ activeSessionTitle }}</strong>
+            <small class="resume-sub">{{ activeSessionSub }}</small>
+          </div>
+          <van-icon name="arrow" class="resume-arrow" />
+        </section>
+
+        <!-- 2. C 位主角：今日 5 分钟双人早报（中/英一键切换 + 1 秒开播） -->
+        <section class="listen-hero morning-card">
+          <div class="morning-top-row">
+            <p class="section-kicker" style="margin:0;">🌅 今日 5 分钟双人早报</p>
+            <button
+              type="button"
+              class="lang-pill"
+              :disabled="morningLoading"
+              @click="toggleMorningLang"
+            >
+              {{ morningLang === 'zh' ? '🇨🇳 中文版 · 切英文' : '🇺🇸 英文版 · 切中文' }}
+            </button>
+          </div>
+          <h1>
+            {{ morningBriefing?.podcast_title || (morningLang === 'zh' ? 'Jack & Rose 中文 5 分钟速览今日热点' : 'Jack & Rose 5-Min Global Morning Briefing') }}
+          </h1>
           <p>
-            {{ playerStore.currentArticle ? $t('listen.elapsedLabel', { time: formatDuration(Math.floor(playerStore.currentTime)) }) : $t('listen.noCurrentArticleCopy') }}
+            {{ morningBriefing ? '已预生成就绪 · 点击即刻免手连听，支持逐句高亮、追问与本地离线缓存' : '串联中文精选与全球 5 大外刊头条，通勤闭眼听完今天最重要的事' }}
           </p>
           <div class="hero-actions">
             <van-button
               round
               type="primary"
-              :disabled="!playerStore.currentArticle"
-              @click="resumePlayback"
+              :loading="morningLoading"
+              :disabled="morningLoading"
+              @click="handlePlayMorningBriefing"
             >
-              {{ playerStore.currentArticle ? $t('podcast.resume') : $t('listen.openPlayer') }}
+              {{ morningBriefing ? '▶ 立即秒播早报' : '✨ 生成并播放早报' }}
             </van-button>
             <van-button round plain class="soft-button" @click="router.push({ name: 'curated-daily' })">
-              每日外刊精选
+              浏览全部精选
             </van-button>
           </div>
         </section>
 
+        <!-- 3. 场景化一键连播电台（6 主题直连，点一下连听 10 篇） -->
         <section class="listen-card">
           <div class="card-head">
             <div>
+              <p class="section-kicker">📻 一键连播电台</p>
+              <h2>通勤随身听 · 点即连播</h2>
+            </div>
+            <button type="button" class="text-link-btn" @click="router.push({ name: 'curated-daily' })">
+              全部精选 ›
+            </button>
+          </div>
+          <div class="radio-grid">
+            <button
+              v-for="st in radioStations"
+              :key="st.id"
+              type="button"
+              class="radio-tile"
+              :disabled="startingStationId === st.id"
+              @click="playRadioStation(st)"
+            >
+              <span class="radio-icon">
+                <van-loading v-if="startingStationId === st.id" size="16" color="var(--readaria-accent)" />
+                <template v-else>{{ st.icon }}</template>
+              </span>
+              <span class="radio-copy">
+                <strong>{{ st.title }}</strong>
+                <small>{{ (curatedByTopic[st.id]?.length ? `${curatedByTopic[st.id].length} 篇连播` : st.sub) }}</small>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 4. 我的待听队列（空队列自动折叠为单行轻量提示，不占满半屏） -->
+        <section class="listen-card" :class="{ 'listen-card--compact': queueStore.isEmpty }">
+          <div class="card-head">
+            <div>
               <p class="section-kicker">{{ $t('listen.yourQueue') }}</p>
-              <h2>{{ $t('listen.queueSummary', { count: queueStore.length, minutes: queueMinutes }) }}</h2>
+              <h2 v-if="!queueStore.isEmpty">{{ $t('listen.queueSummary', { count: queueStore.length, minutes: queueMinutes }) }}</h2>
+              <p v-else class="compact-empty-hint">待听队列为空 · 阅读文章时可随时「加入队列」</p>
             </div>
             <van-button v-if="!queueStore.isEmpty" size="small" round type="primary" @click="playAll">
               {{ $t('listen.playAll') }}
             </van-button>
+            <button v-else type="button" class="text-link-btn" @click="router.push({ name: 'feed' })">
+              去逛订阅 ›
+            </button>
           </div>
 
-          <div v-if="queueStore.isEmpty" class="empty-state">
-            <p>{{ $t('listen.queueEmptyHint') }}</p>
-            <van-button round plain class="soft-button" @click="router.push({ name: 'feed' })">
-              {{ $t('listen.browseFeed') }}
-            </van-button>
-          </div>
-
-          <div v-else class="queue-list">
-            <van-swipe-cell
-              v-for="(article, index) in queueStore.queue"
-              :key="article.url"
-            >
+          <div v-if="!queueStore.isEmpty" class="queue-list">
+            <van-swipe-cell v-for="(article, index) in queueStore.queue" :key="article.url">
               <div
                 class="queue-item"
                 :class="{ playing: isQueueItemPlaying(article) }"
@@ -303,6 +488,28 @@ const onRefresh = async () => {
           </div>
         </section>
 
+        <!-- 5. 本地离线音频库（地铁 / 弱网免流量秒播） -->
+        <section v-if="offlineItems.length > 0" class="listen-card">
+          <div class="card-head">
+            <div>
+              <p class="section-kicker">📥 本地离线缓存</p>
+              <h2>已离线 {{ offlineItems.length }} 档节目 · 断网可听</h2>
+            </div>
+          </div>
+          <div class="earlier-list">
+            <div
+              v-for="item in offlineItems"
+              :key="item.key"
+              class="earlier-item"
+              @click="playOfflineItem(item)"
+            >
+              <strong class="offline-title">▶ {{ item.title }}</strong>
+              <button type="button" class="offline-del-btn" @click.stop="deleteOfflineItem(item.key)">移除</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. 个人 RSS 汇总播客 & 往期回顾 -->
         <section ref="podcastSectionRef" class="listen-card listen-card--accent">
           <div class="card-head">
             <div>
@@ -366,9 +573,10 @@ const onRefresh = async () => {
 .listen-view {
   min-height: 100vh;
   min-height: 100dvh;
-  background: linear-gradient(180deg, var(--readaria-paper) 0%, var(--readaria-stone) 100%);
+  background:
+    radial-gradient(circle at top right, rgba(199, 91, 57, 0.12), transparent 28%),
+    linear-gradient(180deg, var(--readaria-paper) 0%, var(--readaria-stone) 100%);
   padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
-  color: var(--readaria-ink);
 }
 
 .listen-content {
@@ -377,13 +585,100 @@ const onRefresh = async () => {
   gap: 14px;
 }
 
+.resume-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: var(--readaria-surface);
+  border: 1px solid var(--readaria-accent);
+  box-shadow: var(--readaria-card-shadow);
+  cursor: pointer;
+}
+
+.resume-dot {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--readaria-cta-bg);
+  color: var(--readaria-cta-fg);
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.resume-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.resume-kicker {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--readaria-accent);
+}
+
+.resume-title {
+  font-size: 14px;
+  color: var(--readaria-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.resume-sub {
+  font-size: 12px;
+  color: var(--readaria-muted);
+}
+
+.resume-arrow {
+  color: var(--readaria-muted);
+  flex-shrink: 0;
+}
+
 .listen-hero,
 .listen-card {
   border: 1px solid var(--readaria-border);
-  border-radius: 26px;
+  border-radius: 24px;
   background: var(--readaria-surface);
   box-shadow: var(--readaria-card-shadow);
   padding: 18px;
+}
+
+.listen-card--compact {
+  padding: 14px 16px;
+}
+
+.morning-card {
+  background: linear-gradient(155deg, var(--readaria-accent-soft) 0%, var(--readaria-surface) 58%);
+}
+
+.morning-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.lang-pill {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-elevated);
+  color: var(--readaria-ink);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .listen-card--accent {
@@ -393,9 +688,10 @@ const onRefresh = async () => {
 .section-kicker {
   font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: #9a674f;
-  margin: 0 0 8px;
+  letter-spacing: 0.12em;
+  color: var(--readaria-accent);
+  font-weight: 700;
+  margin: 0 0 6px;
 }
 
 .listen-hero h1,
@@ -406,27 +702,25 @@ const onRefresh = async () => {
 }
 
 .listen-hero h1 {
-  font-size: clamp(22px, 6vw, 28px);
-  line-height: 1.2;
-  margin: 0 0 10px;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  font-size: clamp(21px, 5.6vw, 26px);
+  line-height: 1.24;
+  margin: 0 0 8px;
 }
 
 .listen-card h2 {
-  font-size: clamp(19px, 5vw, 23px);
-  line-height: 1.2;
+  font-size: clamp(17px, 4.6vw, 20px);
+  line-height: 1.24;
   margin: 0;
 }
 
 .listen-hero p,
 .empty-state p,
-.podcast-highlight p {
+.podcast-highlight p,
+.compact-empty-hint {
   color: var(--readaria-muted);
-  line-height: 1.6;
+  line-height: 1.55;
   margin: 0;
+  font-size: 13px;
 }
 
 .hero-actions,
@@ -439,32 +733,102 @@ const onRefresh = async () => {
 }
 
 .hero-actions {
-  margin-top: 16px;
+  margin-top: 14px;
 }
 
 .hero-actions .van-button {
   flex: 1;
-  min-width: 132px;
+  min-width: 130px;
   min-height: 44px;
 }
 
 .soft-button {
   background: var(--readaria-elevated) !important;
   border-color: var(--readaria-border) !important;
-  color: var(--readaria-navy) !important;
+  color: var(--readaria-ink) !important;
+}
+
+.text-link-btn {
+  border: none;
+  background: transparent;
+  color: var(--readaria-accent);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 2px;
+  white-space: nowrap;
+}
+
+.radio-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.radio-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-elevated);
+  text-align: left;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.radio-tile:active:not(:disabled) {
+  transform: scale(0.97);
+  border-color: var(--readaria-accent);
+}
+
+.radio-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--readaria-accent-soft);
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  flex-shrink: 0;
+}
+
+.radio-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.radio-copy strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--readaria-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.radio-copy small {
+  font-size: 11px;
+  color: var(--readaria-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .empty-state {
   display: grid;
   gap: 12px;
-  margin-top: 12px;
+  margin-top: 10px;
+  margin-bottom: 12px;
 }
 
 .queue-list,
 .earlier-list {
   display: grid;
-  gap: 10px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .queue-item,
@@ -473,18 +837,17 @@ const onRefresh = async () => {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 0;
-  border-bottom: 1px solid rgba(23, 33, 48, 0.08);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--readaria-border);
 }
 
-/* 滑动删除时遮挡底层操作按钮，需要不透明背景 */
 .queue-list .queue-item {
   background: var(--readaria-surface);
 }
 
 .queue-play-btn {
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   border: 1px solid var(--readaria-border);
   background: var(--readaria-elevated);
@@ -504,24 +867,32 @@ const onRefresh = async () => {
   color: var(--readaria-accent);
 }
 
-.queue-index {
-  width: 22px;
-  color: #9a674f;
+.queue-index,
+.podcast-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--readaria-accent-soft);
+  color: var(--readaria-accent);
+  font-weight: 700;
+  font-size: 12px;
   flex-shrink: 0;
 }
 
 .queue-body {
   flex: 1;
-  display: grid;
-  gap: 4px;
   min-width: 0;
+  display: grid;
+  gap: 3px;
 }
 
 .queue-body strong,
 .earlier-item strong,
 .podcast-highlight strong {
   color: var(--readaria-ink);
-  line-height: 1.35;
+  font-size: 14px;
 }
 
 .queue-body span,
@@ -530,35 +901,54 @@ const onRefresh = async () => {
   font-size: 12px;
 }
 
-.clear-button {
-  border: 0;
-  background: transparent;
-  color: #9a674f;
-  font-size: 13px;
-  width: fit-content;
-  padding: 8px 0;
+.earlier-item {
+  justify-content: space-between;
+  cursor: pointer;
 }
 
-.podcast-mark {
-  width: 44px;
-  height: 44px;
+.offline-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.offline-del-btn {
+  border: 1px solid var(--readaria-border);
+  background: var(--readaria-elevated);
+  color: var(--readaria-muted);
   border-radius: 999px;
-  background: var(--readaria-accent-soft);
-  color: #b55333;
-  display: grid;
-  place-items: center;
+  padding: 4px 10px;
+  font-size: 12px;
   flex-shrink: 0;
 }
 
-.podcast-highlight {
-  margin: 12px 0;
-}
-
-.earlier-item {
-  justify-content: space-between;
+.clear-button {
+  margin-top: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--readaria-muted);
+  font-size: 13px;
+  text-align: left;
+  padding: 6px 0;
 }
 
 .loading {
-  margin: 20px auto;
+  display: flex;
+  justify-content: center;
+  padding: 24px 0;
+}
+
+@media (min-width: 768px) {
+  .listen-content {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 22px 24px 36px;
+  }
+
+  .radio-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 </style>
