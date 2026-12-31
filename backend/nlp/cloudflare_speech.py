@@ -103,8 +103,7 @@ def sanitize_text_for_tts(text: str) -> str:
 
     # 4. Strip Chinese image placeholder tokens & caption boilerplate
     raw = re.sub(r"[\[【\(（]\s*图(?:片)?\s*\d*\s*[\]】\)）]", " ", raw)
-    raw = re.sub(r"(?:图片|题图|配图)来源\s*[:：][^\n。！？]*", " ", raw)
-    raw = re.sub(r"(?m)^\s*[▲▼►◄▶▪■◆●★☆]\s*[^\n]{0,60}$", " ", raw)
+    raw = re.sub(r"(?:图片|题图|配图)来源\s*[:：]\s*[^\n。！？，,\s]*", " ", raw)
 
     # 5. Strip decorative separators, zero-width chars, and emojis/pictographs that cause neural TTS noise
     raw = re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", raw)
