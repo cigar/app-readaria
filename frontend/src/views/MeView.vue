@@ -32,7 +32,7 @@ const importing = ref(false)
 const currentUser = computed(() => userStore.user)
 const showDeleteConfirm = ref(false)
 const deletePassword = ref('')
-const settingsExpanded = ref([])
+const aboutExpanded = ref(false)
 
 // Feedback dialog
 const showFeedback = ref(false)
@@ -530,36 +530,38 @@ const handleImportOpml = async (event) => {
       <section class="me-group">
         <p class="group-kicker">外观与语音播报</p>
         <div class="group-card">
-          <van-cell title="外观主题" label="暖纸日间 / 暖夜深色，支持跟随系统">
-            <template #right-icon>
-              <div class="theme-segmented" role="radiogroup" aria-label="外观主题">
-                <button
-                  type="button"
-                  class="theme-seg-btn"
-                  :class="{ active: themeMode === 'auto' }"
-                  @click="setTheme('auto')"
-                >
-                  自动
-                </button>
-                <button
-                  type="button"
-                  class="theme-seg-btn"
-                  :class="{ active: themeMode === 'light' }"
-                  @click="setTheme('light')"
-                >
-                  ☀️ 日间
-                </button>
-                <button
-                  type="button"
-                  class="theme-seg-btn"
-                  :class="{ active: themeMode === 'dark' }"
-                  @click="setTheme('dark')"
-                >
-                  🌙 夜间
-                </button>
-              </div>
-            </template>
-          </van-cell>
+          <div class="theme-row">
+            <div class="theme-row-head">
+              <strong>外观主题</strong>
+              <span>暖纸日间 / 暖夜深色，支持跟随系统</span>
+            </div>
+            <div class="theme-segmented" role="radiogroup" aria-label="外观主题">
+              <button
+                type="button"
+                class="theme-seg-btn"
+                :class="{ active: themeMode === 'auto' }"
+                @click="setTheme('auto')"
+              >
+                自动
+              </button>
+              <button
+                type="button"
+                class="theme-seg-btn"
+                :class="{ active: themeMode === 'light' }"
+                @click="setTheme('light')"
+              >
+                ☀️ 日间
+              </button>
+              <button
+                type="button"
+                class="theme-seg-btn"
+                :class="{ active: themeMode === 'dark' }"
+                @click="setTheme('dark')"
+              >
+                🌙 夜间
+              </button>
+            </div>
+          </div>
           <van-cell
             :title="$t('me.language')"
             :value="locale === 'en' ? 'English' : '中文'"
@@ -578,7 +580,7 @@ const handleImportOpml = async (event) => {
             is-link
             @click="openVoicePicker('en')"
           />
-          <van-cell :title="$t('me.autoPodcast')">
+          <van-cell :title="$t('me.autoPodcast')" :border="false">
             <template #right-icon>
               <van-switch
                 :model-value="currentUser?.auto_podcast_enabled ?? true"
@@ -609,16 +611,27 @@ const handleImportOpml = async (event) => {
           <van-cell
             :title="$t('me.feedback')"
             :label="$t('me.feedbackDesc')"
+            :border="false"
             is-link
             @click="openFeedback"
           />
         </div>
       </section>
 
-      <!-- 6. 关于与隐私（默认折叠） -->
+      <!-- 6. 关于与隐私（统一圆角卡片 + 原生折叠，杜绝 van-collapse 方角发丝线） -->
       <section class="me-group">
-        <van-collapse v-model="settingsExpanded" class="settings-collapse">
-          <van-collapse-item name="advanced" :title="$t('me.about')">
+        <p class="group-kicker">关于与账号</p>
+        <div class="group-card">
+          <button
+            type="button"
+            class="about-toggle-btn"
+            :aria-expanded="aboutExpanded"
+            @click="aboutExpanded = !aboutExpanded"
+          >
+            <span>{{ $t('me.about') }}</span>
+            <van-icon :name="aboutExpanded ? 'arrow-up' : 'arrow-down'" class="about-toggle-icon" />
+          </button>
+          <div v-if="aboutExpanded" class="about-expanded-list">
             <van-cell :title="$t('me.dataExport')" is-link @click="handleExportData" />
             <van-cell :title="$t('me.privacyPolicy')" is-link @click="router.push({ name: 'privacy' })" />
             <van-cell :title="$t('me.termsOfService')" is-link @click="router.push({ name: 'terms' })" />
@@ -626,25 +639,19 @@ const handleImportOpml = async (event) => {
             <van-cell
               :title="$t('me.deleteAccount')"
               title-class="danger-text"
+              :border="false"
               is-link
               @click="handleDeleteAccount"
             />
-          </van-collapse-item>
-        </van-collapse>
+          </div>
+        </div>
       </section>
 
-      <!-- 7. 退出登录 -->
+      <!-- 7. 退出登录（统一卡片圆角与柔和危险态） -->
       <div class="logout-section">
-        <van-button
-          type="danger"
-          plain
-          block
-          round
-          class="logout-btn"
-          @click="handleLogout"
-        >
+        <button type="button" class="logout-btn" @click="handleLogout">
           {{ $t('me.logout') }}
-        </van-button>
+        </button>
       </div>
     </main>
 
@@ -981,29 +988,59 @@ const handleImportOpml = async (event) => {
   border: 1px solid var(--readaria-border);
   background: var(--readaria-surface);
   box-shadow: var(--readaria-card-shadow);
+  isolation: isolate;
 }
 
-.settings-collapse {
-  overflow: hidden;
-  border-radius: 22px;
-  border: 1px solid var(--readaria-border);
-  background: var(--readaria-surface);
-  box-shadow: var(--readaria-card-shadow);
-}
-
-.settings-collapse::after {
-  display: none;
-}
-
-.settings-collapse :deep(.van-collapse-item__title) {
+.theme-row {
   padding: 14px 16px;
-  background: var(--readaria-surface);
+  display: grid;
+  gap: 10px;
+  border-bottom: 1px solid var(--readaria-border);
+}
+
+.theme-row-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.theme-row-head strong {
+  font-size: 14px;
+  font-weight: 500;
   color: var(--readaria-ink);
 }
 
-.settings-collapse :deep(.van-collapse-item__content) {
-  padding: 0;
-  background: var(--readaria-surface);
+.theme-row-head span {
+  font-size: 12px;
+  color: var(--readaria-muted);
+}
+
+.about-toggle-btn {
+  width: 100%;
+  min-height: 50px;
+  padding: 13px 16px;
+  border: none;
+  background: transparent;
+  color: var(--readaria-ink);
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.about-toggle-btn:active {
+  background: var(--readaria-elevated);
+}
+
+.about-toggle-icon {
+  color: var(--readaria-muted);
+  font-size: 14px;
+}
+
+.about-expanded-list {
+  border-top: 1px solid var(--readaria-border);
 }
 
 :deep(.van-cell) {
@@ -1025,26 +1062,27 @@ const handleImportOpml = async (event) => {
 }
 
 .theme-segmented {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
   padding: 3px;
-  border-radius: 999px;
+  border-radius: 14px;
   background: var(--readaria-stone);
   border: 1px solid var(--readaria-border);
 }
 
 .theme-seg-btn {
+  height: 34px;
   border: none;
-  border-radius: 999px;
-  padding: 4px 9px;
+  border-radius: 11px;
+  padding: 0 6px;
   font-size: 12px;
   font-weight: 600;
   background: transparent;
   color: var(--readaria-muted);
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .theme-seg-btn.active {
@@ -1054,13 +1092,26 @@ const handleImportOpml = async (event) => {
 }
 
 .logout-section {
-  padding: 6px 0 8px;
+  padding: 4px 0 8px;
 }
 
 .logout-btn {
-  min-height: 44px;
+  width: 100%;
+  min-height: 48px;
+  border-radius: 22px;
+  border: 1px solid rgba(224, 72, 58, 0.34);
+  background: var(--readaria-surface);
+  color: #e0483a;
+  font-size: 15px;
   font-weight: 600;
-  background: var(--readaria-surface) !important;
+  box-shadow: var(--readaria-card-shadow);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.logout-btn:active {
+  transform: scale(0.985);
+  background: rgba(224, 72, 58, 0.08);
 }
 
 @media (min-width: 640px) {

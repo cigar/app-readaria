@@ -416,7 +416,7 @@ const onRefresh = async () => {
               :disabled="morningLoading"
               @click="handlePlayMorningBriefing"
             >
-              {{ morningBriefing ? '▶ 立即秒播早报' : (morningMode === 'my_feeds' ? '✨ 生成我的订阅早报' : '✨ 生成并播放早报') }}
+              {{ morningBriefing ? '▶ 立即秒播' : '✨ 生成并播放' }}
             </van-button>
             <van-button
               round
@@ -424,7 +424,7 @@ const onRefresh = async () => {
               class="soft-button"
               @click="router.push({ name: morningMode === 'my_feeds' ? 'feed-manage' : 'curated-daily' })"
             >
-              {{ morningMode === 'my_feeds' ? '管理订阅源' : '浏览全部精选' }}
+              {{ morningMode === 'my_feeds' ? '管理订阅' : '全部精选' }}
             </van-button>
           </div>
         </section>
@@ -645,14 +645,16 @@ const onRefresh = async () => {
 .listen-hero,
 .listen-card {
   border: 1px solid var(--readaria-border);
-  border-radius: 24px;
+  border-radius: 22px;
   background: var(--readaria-surface);
   box-shadow: var(--readaria-card-shadow);
-  padding: 18px;
+  padding: 16px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .listen-card--compact {
-  padding: 14px 16px;
+  padding: 12px 16px;
 }
 
 .morning-card {
@@ -662,8 +664,8 @@ const onRefresh = async () => {
 .mode-segmented {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  padding: 4px;
+  gap: 3px;
+  padding: 3px;
   border-radius: 14px;
   background: var(--readaria-stone);
   border: 1px solid var(--readaria-border);
@@ -674,16 +676,17 @@ const onRefresh = async () => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 32px;
-  padding: 0 6px;
+  gap: 3px;
+  height: 34px;
+  padding: 0 4px;
   border: none;
-  border-radius: 10px;
+  border-radius: 11px;
   background: transparent;
   color: var(--readaria-muted);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  min-width: 0;
   cursor: pointer;
   transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
@@ -730,7 +733,6 @@ const onRefresh = async () => {
   font-size: 13px;
 }
 
-.hero-actions,
 .card-head {
   display: flex;
   justify-content: space-between;
@@ -740,13 +742,17 @@ const onRefresh = async () => {
 }
 
 .hero-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 10px;
   margin-top: 16px;
 }
 
 .hero-actions .van-button {
-  flex: 1;
-  min-width: 130px;
+  width: 100%;
   min-height: 44px;
+  padding: 0 12px;
+  white-space: nowrap;
 }
 
 .soft-button {
@@ -769,15 +775,16 @@ const onRefresh = async () => {
 .radio-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
   margin-top: 12px;
 }
 
 .radio-tile {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px;
+  gap: 9px;
+  padding: 10px;
+  min-width: 0;
   border-radius: 16px;
   border: 1px solid var(--readaria-border);
   background: var(--readaria-elevated);
@@ -792,13 +799,13 @@ const onRefresh = async () => {
 }
 
 .radio-icon {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 10px;
   background: var(--readaria-accent-soft);
   display: grid;
   place-items: center;
-  font-size: 17px;
+  font-size: 16px;
   flex-shrink: 0;
 }
 
@@ -897,6 +904,11 @@ const onRefresh = async () => {
 .earlier-item strong {
   color: var(--readaria-ink);
   font-size: 14px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
 }
 
 .queue-body span,
